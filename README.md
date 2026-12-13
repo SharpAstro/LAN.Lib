@@ -1,4 +1,4 @@
-# LAN.Lib
+# SharpAstro.LAN
 
 Zero-dependency **LAN peer discovery** for .NET: a symmetric UDP announce beacon plus a
 self-expiring peer table, over a single shared broadcast domain, filtered by service name.
@@ -8,6 +8,13 @@ friendly, with a one-line DI extension for the .NET generic host. Beside it, the
 accepted invite leaves behind; and **who an address is**, by its forward-confirmed host name.
 
 Extracted and generalised from the LAN play in the `chess` project.
+
+```bash
+dotnet add package SharpAstro.LAN
+```
+
+Up to 2.5 the package was `LAN.Lib`, now deprecated in favour of this id; the assembly and the `LAN.Lib` namespace
+kept their names.
 
 ## What it does
 
