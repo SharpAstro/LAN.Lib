@@ -42,8 +42,8 @@ public class PairedEncryptionVectorTests
     {
         using var askerKey = Device("asker");
         using var answererKey = Device("answerer");
-        var answerer = new LanPairingAnswerer(answererKey, Bytes("answerer", "pairingNonce"));
-        var asker = new LanPairingAsker(askerKey, Bytes("asker", "pairingNonce"));
+        var answerer = new LanPairingAnswerer(answererKey, new LanPairingLimit(TimeProvider.System), Bytes("answerer", "pairingNonce"));
+        var asker = new LanPairingAsker(askerKey, new LanPairingLimit(TimeProvider.System), Bytes("asker", "pairingNonce"));
 
         answerer.Commitment.ShouldBe(Bytes("pairing", "commitment"));
 

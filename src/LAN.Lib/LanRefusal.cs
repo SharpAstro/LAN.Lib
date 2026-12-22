@@ -26,4 +26,10 @@ public enum LanRefusal
 
     /// <summary>This pairing or this ask was used already. Each is good for one exchange; start another.</summary>
     AlreadyUsed,
+
+    /// <summary>
+    /// This machine gave out as many pairing codes as it may for now (<see cref="LanPairingLimit"/>). Nothing is lost: the
+    /// same message is taken once there is another.
+    /// </summary>
+    TooOften,
 }

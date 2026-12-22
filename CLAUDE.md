@@ -130,15 +130,19 @@ Reading these files in order builds the full picture:
   no token matches), and grant and revoke serialized by one `SemaphoreSlim` and saved BEFORE
   they take effect in memory, so a refused save changes nothing and two racing writes lose nothing.
 
-- **`LanDeviceKey` / `LanPeerKey`, `LanPairingAnswerer` / `LanPairingAsker`, `LanSessionAsk` / `LanSession`** (3.1):
+- **`LanDeviceKey` / `LanPeerKey`, `LanPairingAnswerer` / `LanPairingAsker` / `LanPairingLimit`, `LanSessionAsk` /
+  `LanSession`** (3.1):
   paired machines encrypt what they say to each other, transport-free like the rest. **docs/paired-encryption.md is the
   format and a contract between versions**: a change to the bytes is a new suite number. Its vectors come from a second
   implementation (`docs/paired-encryption.vectors.py`, Python), and `NoiseIkTests` checks the handshake against the Noise
   project's own vector, so a failing vector means the code is wrong, not the file. What must stay as it is:
   - **The pairing's order.** The answerer commits before it sees the asker's key, reveals ONCE per commitment, and the
     signatures stay out of the code (a signer can make many, and would search them for a matching code). Each of those is
-    what makes six digits enough, and each has a test that forges what it stops. They also rest on a limit the library does
-    NOT enforce: after an ask is broken off, the application that answers takes no new one without a person or a growing pause.
+    what makes six digits enough, and each has a test that forges what it stops.
+  - **`LanPairingLimit` counts the codes a machine gives out, on both sides of a pairing.** The order alone leaves somebody
+    in the middle free to keep one side waiting and start over with the other, 432 times a second in pilot's second review
+    of #19. No order of messages stops that. It takes a code at the last moment before one is known outside, so a refused
+    message takes none, and it counts per machine and not per asker, since a new key costs nothing.
   - **The session's prologue holds the answerer's whole key.** Pairing proves the signing half and only vouches for the
     agreement half, and the handshake knows the answerer by the agreement half alone. With one half, a machine that paired
     with somebody else's agreement key could pass a hello on to its owner, who would carry out the command (pilot's review

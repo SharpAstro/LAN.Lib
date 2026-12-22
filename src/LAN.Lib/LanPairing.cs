@@ -11,7 +11,8 @@ namespace LAN.Lib;
 /// signing key, and vouches for the agreement key, which only a <see cref="LanSession"/> proves), and
 /// <see cref="Code"/> is what both screens must show before a person says so. Only then keep the key: the answering side
 /// with <see cref="LanGrants.GrantAsync(string, LanPeerKey, System.Threading.CancellationToken)"/>, the asking side beside
-/// the peer's address.
+/// the peer's address. <b>Each side asks a person for itself</b>: a yes given on the other machine comes through whoever is
+/// in the middle, and they can say yes too.
 /// </summary>
 /// <param name="Code">Six digits. Different codes mean somebody is between the two machines: decline.</param>
 public sealed record LanPairingCandidate(LanPeerKey Peer, string Code);
@@ -66,14 +67,11 @@ internal static class LanPairing
 /// choosing its own could try a million until both screens agreed. Held to its hash, this side cannot choose late, and the
 /// asker has shown its key before this side's is known, so neither end leaves anything to search: one try, one chance in a
 /// million.</para>
-/// <para><b>A try towards the asker must cost a person something.</b> Somebody in the middle knows the code before the asker
-/// does and can break off when it does not suit, which looks like a failed connection. So <b>an application must not start a
-/// pairing again by itself</b>: a failed one is shown, and a person starts the next.</para>
-/// <para><b>This side must limit the tries too.</b> Somebody in the middle can hold the real asker waiting, its code already
-/// settled, and ask this side again and again until the codes match. A code on a screen costs no person anything. So after
-/// an ask that was broken off, <b>take no new one until a person here opens pairing again</b>, or only after a pause that
-/// grows with each. Nothing in this library does that: an object of this class knows of one ask only, and
-/// <see cref="LanInvites{T}"/> takes the next as soon as the last is withdrawn or lapses.</para>
+/// <para><b>Few tries.</b> Somebody in the middle learns either side's code before a person does. They can keep one side
+/// waiting and start over with the other until the codes match, and each time they break off looks like a failed connection.
+/// So a machine gives out a few codes and then one a minute (<see cref="LanPairingLimit"/>). The rest is the application's:
+/// it <b>has one pairing open at a time</b>, <b>ends it after five minutes</b> unless a person has said that the codes are the
+/// same, and <b>does not start a pairing again by itself</b>: a failed one is shown, and a person starts the next.</para>
 /// <para><b>One use.</b> A second key for the same commitment is refused, since by then this side's half is known. Ask one at
 /// a time (<see cref="LanInvites{T}"/>), so an ask nobody finishes costs a waiting slot and not memory without end.</para>
 /// </summary>
@@ -81,20 +79,24 @@ public sealed class LanPairingAnswerer
 {
     private readonly object _gate = new object();
     private readonly LanDeviceKey _own;
+    private readonly LanPairingLimit _limit;
     private readonly byte[] _reveal;
     private readonly byte[] _commitment;
     private bool _used;
 
     /// <param name="own">This machine's key, which the asker will keep.</param>
-    public LanPairingAnswerer(LanDeviceKey own)
-        : this(own, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
+    /// <param name="limit">This machine's one limit, the same for every pairing.</param>
+    public LanPairingAnswerer(LanDeviceKey own, LanPairingLimit limit)
+        : this(own, limit, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
     {
     }
 
-    internal LanPairingAnswerer(LanDeviceKey own, ReadOnlySpan<byte> nonce)
+    internal LanPairingAnswerer(LanDeviceKey own, LanPairingLimit limit, ReadOnlySpan<byte> nonce)
     {
         ArgumentNullException.ThrowIfNull(own);
+        ArgumentNullException.ThrowIfNull(limit);
         _own = own;
+        _limit = limit;
         _reveal = LanPairing.Body(LanPairing.RevealType, own.Public, nonce);
         _commitment = LanPairing.Commitment(_reveal);
     }
@@ -137,6 +139,11 @@ public sealed class LanPairingAnswerer
                 why = LanRefusal.AlreadyUsed;
                 return false;
             }
+            if (!_limit.TryTake())
+            {
+                why = LanRefusal.TooOften;
+                return false;
+            }
             _used = true;
         }
         reveal = [.. _reveal, .. _own.SignOwn(LanPairing.AnswererPurpose, [.. _commitment, .. body, .. _reveal])];
@@ -147,26 +154,30 @@ public sealed class LanPairingAnswerer
 
 /// <summary>
 /// The side of a pairing that asks, a client say: it answers the commitment with its key, then checks that what is revealed
-/// is what was committed to. See <see cref="LanPairingAnswerer"/> for why it goes in that order, and why only a person starts
-/// a failed one again.
+/// is what was committed to. See <see cref="LanPairingAnswerer"/> for why it goes in that order, and for what the application
+/// has to do itself, on this side too.
 /// </summary>
 public sealed class LanPairingAsker
 {
     private readonly object _gate = new object();
     private readonly LanDeviceKey _own;
+    private readonly LanPairingLimit _limit;
     private readonly byte[] _body;
     private byte[]? _commitment;
 
     /// <param name="own">This machine's key, which the other side will keep.</param>
-    public LanPairingAsker(LanDeviceKey own)
-        : this(own, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
+    /// <param name="limit">This machine's one limit, the same for every pairing.</param>
+    public LanPairingAsker(LanDeviceKey own, LanPairingLimit limit)
+        : this(own, limit, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
     {
     }
 
-    internal LanPairingAsker(LanDeviceKey own, ReadOnlySpan<byte> nonce)
+    internal LanPairingAsker(LanDeviceKey own, LanPairingLimit limit, ReadOnlySpan<byte> nonce)
     {
         ArgumentNullException.ThrowIfNull(own);
+        ArgumentNullException.ThrowIfNull(limit);
         _own = own;
+        _limit = limit;
         _body = LanPairing.Body(LanPairing.KeyType, own.Public, nonce);
     }
 
@@ -184,6 +195,11 @@ public sealed class LanPairingAsker
             if (_commitment is not null)
             {
                 why = LanRefusal.AlreadyUsed;
+                return false;
+            }
+            if (!_limit.TryTake())
+            {
+                why = LanRefusal.TooOften;
                 return false;
             }
             _commitment = commitment.ToArray();

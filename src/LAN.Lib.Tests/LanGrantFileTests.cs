@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LAN.Lib;
@@ -100,6 +101,25 @@ public sealed class LanGrantFileTests : IDisposable
 
         grant.Label.ShouldBe("Tablet");
         grant.PeerKey.ShouldBeNull();
+    }
+
+    /// <summary>Where a grant is to a token, an application's own serializer writes a null for the key.</summary>
+    [Fact]
+    public async Task ReadsWhatAnApplicationsOwnSerializerWrote()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "grants.json");
+        using var laptop = LanDeviceKey.Create();
+        LanGrant[] grants =
+        [
+            new LanGrant("1", "Tablet", new DateTimeOffset(2026, 12, 22, 9, 30, 0, TimeSpan.Zero), "ab"),
+            new LanGrant("2", "Laptop", new DateTimeOffset(2026, 12, 22, 9, 31, 0, TimeSpan.Zero), "") { PeerKey = laptop.Public },
+        ];
+        var json = JsonSerializer.Serialize(grants, GrantJson.Default.LanGrantArray);
+        json.ShouldContain("\"peerKey\": null");
+        File.WriteAllText(path, json);
+
+        (await new LanGrantFile(path).LoadAsync(CancellationToken.None)).ShouldBe(grants);
     }
 
     [Fact]

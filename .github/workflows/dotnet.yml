@@ -99,12 +99,15 @@ env:
   # NEW LanDeviceKey (this machine's private keys: Create, Export and TryImport as text for a credential store, Sign) and
   # LanPeerKey (another machine's public ones: text both ways, Verify). NEW LanPairingAnswerer and LanPairingAsker: three
   # messages that swap the keys and give both screens the same six digits for a person to compare, with a commitment so
-  # that nobody in the middle can search for keys that match. NEW LanSessionAsk and LanSession: the Noise protocol's IK
-  # handshake on P-384, AES-256-GCM and SHA-512, fresh keys per session, then Seal and TryOpen, which refuses an altered,
-  # repeated or early message and says which (LanRefusal). P-384 and not P-256 or X25519, because the 256-bit curves are
-  # under suspicion since December 2026. NEW LanGrants.GrantAsync(label, key) and TryFind(key), beside the tokens, which
-  # work as they did; LanGrant.PeerKey, "peerKey" in LanGrantFile's JSON and in an app's own (LanPeerKeyJsonConverter,
-  # which the type names itself, so a source-generated context needs no setting).
+  # that nobody in the middle can search for keys that match. NEW LanPairingLimit, which both take: a machine gives out
+  # five codes in a row and then one a minute, so nobody can go on asking until two match either. Keep one for as long as
+  # the app runs, and see the README for what else a pairing asks of the app.
+  # NEW LanSessionAsk and LanSession: the Noise protocol's IK handshake on P-384, AES-256-GCM and SHA-512, fresh keys per
+  # session, then Seal and TryOpen, which refuses an altered, repeated or early message and says which (LanRefusal). P-384
+  # and not P-256 or X25519, because the 256-bit curves are under suspicion since December 2026.
+  # NEW LanGrants.GrantAsync(label, key) and TryFind(key), beside the tokens, which work as they did; LanGrant.PeerKey,
+  # "peerKey" in LanGrantFile's JSON and in an app's own (LanPeerKeyJsonConverter, which the type names itself, so a
+  # source-generated context needs no setting).
   # The formats are written down in docs/paired-encryption.md with test vectors, and are a contract from here on.
   # GOING BACK to 3.0 with grants to keys in the file: 3.0 reads the file, honours only the tokens, and drops the keys the
   # next time it saves, so those machines must pair again.
