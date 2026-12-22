@@ -191,7 +191,7 @@ public sealed class LanSessionTests : IDisposable
     public void AMachineThatShowsAnothersAgreementKeyCannotPassAHelloOnToIt()
     {
         var shown = new LanPeerKey(_node.Public.Agreement, _stranger.Public.Signing);
-        var asker = new LanPairingAsker(_client);
+        var asker = new LanPairingAsker(_client, new LanPairingLimit(new FakeTimeProvider()));
         var body = LanPairing.Body(LanPairing.RevealType, shown, new byte[LanPairing.NonceBytes]);
         var commitment = LanPairing.Commitment(body);
         asker.TryShowKey(commitment, out var key, out _).ShouldBeTrue();

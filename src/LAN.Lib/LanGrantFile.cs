@@ -35,7 +35,7 @@ public sealed class LanGrantFile(string path) : ILanGrantStore
         {
             var label = g.GetProperty("label").GetString()!;
             LanPeerKey? peerKey = null;
-            // A null is no key: an application's own serializer writes one for every grant to a token.
+            // An application's own serializer writes a null for a grant to a token.
             if (g.TryGetProperty("peerKey", out var text) && text.ValueKind != JsonValueKind.Null
                 && !LanPeerKey.TryParse(text.GetString(), out peerKey))
             {

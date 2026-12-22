@@ -136,8 +136,12 @@ Do not make a new key when the old one will not read: to every paired machine, a
 they are the same**. Different digits mean somebody is between the two machines.
 
 ```csharp
+// On each machine, one for as long as it runs: how many codes it gives out
+var limit = new LanPairingLimit(TimeProvider.System);
+
 // The node, asked for access            // The client, asking
-var node = new LanPairingAnswerer(own);  var client = new LanPairingAsker(own);
+var node = new LanPairingAnswerer(own, limit);
+                                         var client = new LanPairingAsker(own, limit);
 //   node.Commitment  ------------------->
                                          client.TryShowKey(commitment, out var key, out var why);
 //   <------------------------------------  key
@@ -150,15 +154,20 @@ await grants.GrantAsync("Laptop", asker.Peer, ct);
                                          // keep found.Peer.ToString() beside the node's address
 ```
 
-Let one ask wait at a time (`LanInvites<T>`, the answerer in its payload), and show the code each time. Somebody in the
-middle gets one chance in a million per try, and breaking a pairing off is how they throw away a code that does not suit. So
-both ends limit the tries, and the library does neither for you:
+Somebody in the middle gets one chance in a million per try, and breaking a pairing off is how they throw away a code that
+does not suit. `LanPairingLimit` keeps their tries few: a machine gives out five codes in a row and then one a minute, and in
+between it refuses with `LanRefusal.TooOften`. The rest is up to the application:
 
-- **The client never starts a failed pairing again by itself**: it says that it failed, and lets a person start the next.
-- **After an ask that was broken off, the node takes no new one** until a person there opens pairing again, or only after a
-  pause that grows with each. `LanInvites<T>` frees its slot as soon as an ask is withdrawn or lapses, so this is your
-  code to write. Without it, somebody in the middle holds the client waiting and asks the node hundreds of times a second
-  until its code is the client's.
+- **Ask a person on both machines.** A yes given on one reaches the other only through whoever is in between, and they can
+  say yes too.
+- **Show the code where nobody in between can change it**: on the machine's own screen, over SSH, or on a machine that is
+  paired already. A page over plain HTTP will not do.
+- **Keep one limit for as long as it runs.** A new one has seen nothing.
+- **Have one pairing open at a time**, so that one code is on the screen (on the node with `LanInvites<T>`, the answerer in
+  its payload).
+- **End it after five minutes** if no person has said by then that the codes are the same, on both machines. For as long as
+  one waits, they can try the other.
+- **Never start a failed pairing again by itself.** Say that it failed, and let a person start the next.
 
 A grant to a key is saved like any other: `LanGrantFile` writes the key as text, and so does an application's own JSON
 serializer, a source-generated one included.
@@ -183,6 +192,8 @@ else if (!session.TryOpen(command, out var message, out var why)) { /* altered, 
 
 - **Act on a message, never on a hello.** A recorded hello can be sent again, and all it gets is an answer its sender
   cannot use. Bound how many sessions are kept.
+- **Once you keep a node's key, talk to it in sessions only.** An application that falls back to a token over plain HTTP when
+  a session fails gives the token to whoever made it fail.
 - **Messages open in the order they were sealed**, so send them one after another. A refused one leaves the session as it was.
 - **A session does not say when.** A relay can hold a message back and deliver it later. Put a time in it where that matters.
 - **`own.Sign(purpose, data)`** makes a statement that stands outside any session, such as the approval of one action, for

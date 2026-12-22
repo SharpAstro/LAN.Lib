@@ -1,5 +1,6 @@
 using System;
 using LAN.Lib;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 
@@ -65,8 +66,8 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void ARevealOtherThanTheOneCommittedToIsRefused()
     {
-        var middle = new LanPairingAnswerer(_middle);
-        var client = new LanPairingAsker(_client);
+        var middle = new LanPairingAnswerer(_middle, Fresh());
+        var client = new LanPairingAsker(_client, Fresh());
         client.TryShowKey(middle.Commitment, out var key, out _).ShouldBeTrue();
         var late = LanPairing.Body(LanPairing.RevealType, _middle.Public, new byte[LanPairing.NonceBytes]);
         byte[] reveal = [.. late, .. _middle.SignOwn(LanPairing.AnswererPurpose, [.. middle.Commitment, .. key.AsSpan(0, LanPairing.BodyBytes), .. late])];
@@ -81,7 +82,7 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void ARevealSignedByAnotherKeyIsRefused()
     {
-        var client = new LanPairingAsker(_client);
+        var client = new LanPairingAsker(_client, Fresh());
         var body = LanPairing.Body(LanPairing.RevealType, _node.Public, new byte[LanPairing.NonceBytes]);
         var commitment = LanPairing.Commitment(body);
         client.TryShowKey(commitment, out var key, out _).ShouldBeTrue();
@@ -96,9 +97,9 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void TheNodeRevealsOnce()
     {
-        var node = new LanPairingAnswerer(_node);
-        var client = new LanPairingAsker(_client);
-        var middle = new LanPairingAsker(_middle);
+        var node = new LanPairingAnswerer(_node, Fresh());
+        var client = new LanPairingAsker(_client, Fresh());
+        var middle = new LanPairingAsker(_middle, Fresh());
         client.TryShowKey(node.Commitment, out var key, out _).ShouldBeTrue();
         middle.TryShowKey(node.Commitment, out var another, out _).ShouldBeTrue();
         node.TryReveal(key, out _, out _, out _).ShouldBeTrue();
@@ -114,11 +115,11 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void TheClientShowsItsKeyOnceAndOnlyAfterACommitment()
     {
-        var client = new LanPairingAsker(_client);
+        var client = new LanPairingAsker(_client, Fresh());
         Should.Throw<InvalidOperationException>(() => client.TryFinish(new byte[LanPairing.KeyMessageBytes], out _, out _));
 
-        client.TryShowKey(new LanPairingAnswerer(_node).Commitment, out _, out _).ShouldBeTrue();
-        client.TryShowKey(new LanPairingAnswerer(_middle).Commitment, out var key, out var why).ShouldBeFalse();
+        client.TryShowKey(new LanPairingAnswerer(_node, Fresh()).Commitment, out _, out _).ShouldBeTrue();
+        client.TryShowKey(new LanPairingAnswerer(_middle, Fresh()).Commitment, out var key, out var why).ShouldBeFalse();
         key.ShouldBeNull();
         why.ShouldBe(LanRefusal.AlreadyUsed);
     }
@@ -126,8 +127,8 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void AChangedMessageIsRefusedAndTheRightOneStillWorks()
     {
-        var node = new LanPairingAnswerer(_node);
-        var client = new LanPairingAsker(_client);
+        var node = new LanPairingAnswerer(_node, Fresh());
+        var client = new LanPairingAsker(_client, Fresh());
         client.TryShowKey(node.Commitment, out var key, out _).ShouldBeTrue();
 
         // The nonce, the signature, and then a byte of each key, which mostly makes it no key at all.
@@ -154,8 +155,8 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void ASigningKeyShownWithoutItsPrivateHalfIsRefused()
     {
-        var node = new LanPairingAnswerer(_node);
-        new LanPairingAsker(_middle).TryShowKey(node.Commitment, out var key, out _).ShouldBeTrue();
+        var node = new LanPairingAnswerer(_node, Fresh());
+        new LanPairingAsker(_middle, Fresh()).TryShowKey(node.Commitment, out var key, out _).ShouldBeTrue();
         _client.Public.AsSpan().CopyTo(key.AsSpan(LanPairing.HeaderBytes));
 
         node.TryReveal(key, out _, out _, out var why).ShouldBeFalse();
@@ -165,8 +166,8 @@ public sealed class LanPairingTests : IDisposable
     [Fact]
     public void AMessageOfAnotherKindIsRefused()
     {
-        var node = new LanPairingAnswerer(_node);
-        var client = new LanPairingAsker(_client);
+        var node = new LanPairingAnswerer(_node, Fresh());
+        var client = new LanPairingAsker(_client, Fresh());
         client.TryShowKey([], out _, out var why).ShouldBeFalse();
         why.ShouldBe(LanRefusal.Malformed);
         client.TryShowKey(node.Commitment.AsSpan(1), out _, out why).ShouldBeFalse();
@@ -185,13 +186,16 @@ public sealed class LanPairingTests : IDisposable
 
     private static (LanPairingCandidate AtClient, LanPairingCandidate AtNode) Pair(LanDeviceKey clientKey, LanDeviceKey nodeKey)
     {
-        var node = new LanPairingAnswerer(nodeKey);
-        var client = new LanPairingAsker(clientKey);
+        var node = new LanPairingAnswerer(nodeKey, Fresh());
+        var client = new LanPairingAsker(clientKey, Fresh());
         client.TryShowKey(node.Commitment, out var key, out var why).ShouldBeTrue(why.ToString());
         node.TryReveal(key, out var atNode, out var reveal, out why).ShouldBeTrue(why.ToString());
         client.TryFinish(reveal, out var atClient, out why).ShouldBeTrue(why.ToString());
         return (atClient, atNode);
     }
+
+    /// <summary>A machine that gave out no code yet: LanPairingLimitTests has what happens when it has.</summary>
+    private static LanPairingLimit Fresh() => new(new FakeTimeProvider());
 
     private static byte[] Changed(byte[] message, int at)
     {
