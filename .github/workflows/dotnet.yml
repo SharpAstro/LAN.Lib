@@ -128,9 +128,10 @@ jobs:
   build:
     # Any label but 'preview' changes nothing in the build, so its run is skipped, and publish-preview with
     # it. It is skipped under another NAME: GitHub shows the newest check of a name, and pilot labels a PR
-    # many times, so a skipped 'build' would stand in front of one that failed.
-    name: ${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'preview' && 'build (not for this label)' || 'build' }}
-    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'preview') }}
+    # many times, so a skipped 'build' would stand in front of one that failed. GitHub does not work out the
+    # name of a job it skips, so that check shows the expression itself.
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && 'skipped for this label' || 'build' }}
+    if: ${{ !(github.event.action == 'labeled' && github.event.label.name != 'preview') }}
     runs-on: ubuntu-latest
     # One live build per PR, the newest wins: 'gh pr create --label preview' fires 'opened' and 'labeled'
     # within a second, and each would publish its own prerelease of the same commit. Only this job is in the
