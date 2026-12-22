@@ -42,6 +42,8 @@ CI (`.github/workflows/dotnet.yml`) runs on push/PR to `main`: restore → build
 upload the `.nupkg` artifact; a second job pushes to nuget.org, gated on **push to `main`** (so a PR
 run shows it as `skipping`, which is correct, not a failure). Note what that gating means in practice:
 **merging to `main` publishes.** There is no separate release trigger to forget or to fire on purpose.
+The one other way out is a PR labelled `preview`, whose package goes to nuget.org as a permanent prerelease
+(`3.1.471-pr20`) for a consumer that cannot wait for the release; `PILOT.md` has the rule ("Packages first").
 
 The version's Major.Minor lives in **exactly one place — `VersionMajorMinor` in the repo-root
 `Directory.Build.props`** — and CI reads it back with
