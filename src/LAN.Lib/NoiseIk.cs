@@ -106,7 +106,7 @@ internal sealed class NoiseIk : IDisposable
     public (AesGcm Send, AesGcm Receive) Split()
     {
         Span<byte> keys = stackalloc byte[2 * HashBytes];
-        HKDF.DeriveKey(HashAlgorithmName.SHA256, [], keys, _chainingKey, []);
+        Derive([], keys);
         var fromInitiator = new AesGcm(keys[..HashBytes], TagBytes);
         var fromResponder = new AesGcm(keys[HashBytes..], TagBytes);
         CryptographicOperations.ZeroMemory(keys);
@@ -139,13 +139,30 @@ internal sealed class NoiseIk : IDisposable
     {
         var secret = own.Agree(peer);
         Span<byte> mixed = stackalloc byte[2 * HashBytes];
-        HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, mixed, _chainingKey, []);
+        Derive(secret, mixed);
         CryptographicOperations.ZeroMemory(secret);
         mixed[..HashBytes].CopyTo(_chainingKey);
         CryptographicOperations.ZeroMemory(_key);
         _key = mixed[HashBytes..].ToArray();
         _nonce = 0;
         CryptographicOperations.ZeroMemory(mixed);
+    }
+
+    /// <summary>
+    /// The specification's HKDF (section 4.3) from the chaining key and <paramref name="secret"/>, as the three HMACs it is.
+    /// Not <see cref="HKDF"/>, which on OpenSSL refuses the empty secret the last step takes.
+    /// </summary>
+    private void Derive(ReadOnlySpan<byte> secret, Span<byte> twoKeys)
+    {
+        Span<byte> temporary = stackalloc byte[HashBytes];
+        HMACSHA256.HashData(_chainingKey, secret, temporary);
+        HMACSHA256.HashData(temporary, [1], twoKeys[..HashBytes]);
+        Span<byte> second = stackalloc byte[HashBytes + 1];
+        twoKeys[..HashBytes].CopyTo(second);
+        second[HashBytes] = 2;
+        HMACSHA256.HashData(temporary, second, twoKeys[HashBytes..]);
+        CryptographicOperations.ZeroMemory(temporary);
+        CryptographicOperations.ZeroMemory(second);
     }
 
     private byte[] EncryptAndHash(ReadOnlySpan<byte> plain)
