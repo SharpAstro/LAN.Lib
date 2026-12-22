@@ -138,11 +138,18 @@ Reading these files in order builds the full picture:
   - **The pairing's order.** The answerer commits before it sees the asker's key, reveals ONCE per commitment, and the
     signatures stay out of the code (a signer can make many, and would search them for a matching code). Each of those is
     what makes six digits enough, and each has a test that forges what it stops.
+  - **The session's prologue holds the answerer's whole key.** Pairing proves the signing half and only vouches for the
+    agreement half, and the handshake knows the answerer by the agreement half alone. With one half, a machine that paired
+    with somebody else's agreement key could pass a hello on to its owner, who would carry out the command (pilot's review
+    of #19 did it). So a `LanPeerKey` is compared whole, everywhere.
   - **`NoiseIk` is the specification**, mix for mix. `IAgreementKey` exists so the published Curve25519 vector can run
-    through it; the library itself uses P-256 only.
+    through it; the library itself uses P-384 only, and is not to go back to a 256-bit curve (under suspicion since
+    December 2026; the format's page says why). What comes next is ML-KEM on top, as a second suite.
   - **`Seal` counts under a lock** before it encrypts: one number used twice under AES-GCM gives the key stream away.
   - **`TryOpen` checks the tag before it judges the number**, so only a message really sealed is called repeated or early.
-  - **`P256.IsPublicKey`** checks every key from outside, not leaving it to the platform's import.
+  - **`P384.IsPublicKey`** checks every key from outside, not leaving it to the platform's import.
+  - **`LanPeerKey` names its own JSON converter**, because an app may keep `LanGrant`s with its own serializer (tianwen's
+    node does, source-generated). Text it cannot read throws, since "no key" would be lost at the next save.
   - The app keeps the private key and asks `LanGrants.TryFind` on every message, since a revoke does not end a session.
 
 - **`LanHostNames`**: who an address is, by name, for a peer that cannot ask: the reverse lookup's name

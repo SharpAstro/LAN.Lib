@@ -16,17 +16,17 @@ namespace LAN.Lib;
 /// </summary>
 public sealed class LanDeviceKey : IDisposable
 {
-    private const string Prefix = "p256-private.";
+    private const string Prefix = "p384-private.";
 
     private readonly object _signingGate = new object();
-    private readonly P256AgreementKey _agreement;
+    private readonly P384AgreementKey _agreement;
     private readonly ECDsa _signing;
 
     internal LanDeviceKey(ECDiffieHellman agreement, ECDsa signing)
     {
-        _agreement = new P256AgreementKey(agreement);
+        _agreement = new P384AgreementKey(agreement);
         _signing = signing;
-        Public = new LanPeerKey(_agreement.PublicKey, P256.Export(signing.ExportParameters(includePrivateParameters: false).Q));
+        Public = new LanPeerKey(_agreement.PublicKey, P384.Export(signing.ExportParameters(includePrivateParameters: false).Q));
     }
 
     /// <summary>The half its peers keep.</summary>
@@ -36,7 +36,7 @@ public sealed class LanDeviceKey : IDisposable
 
     /// <summary>Makes a new pair of key pairs.</summary>
     public static LanDeviceKey Create() =>
-        new LanDeviceKey(ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256), ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        new LanDeviceKey(ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384), ECDsa.Create(ECCurve.NamedCurves.nistP384));
 
     /// <summary>The private keys as text, to put in a credential store. <b>Secret</b>: never log it, and never send it anywhere.</summary>
     public string Export()
@@ -69,8 +69,8 @@ public sealed class LanDeviceKey : IDisposable
         {
             agreement.ImportPkcs8PrivateKey(Base64Url.DecodeFromChars(agreementText), out _);
             signing.ImportPkcs8PrivateKey(Base64Url.DecodeFromChars(signingText), out _);
-            // Another curve's key imports as well as P-256's; its public half then is no point of ours.
-            if (IsP256(agreement.ExportParameters(false)) && IsP256(signing.ExportParameters(false)))
+            // Another curve's key imports as well as P-384's; its public half then is no point of ours.
+            if (IsP384(agreement.ExportParameters(false)) && IsP384(signing.ExportParameters(false)))
             {
                 key = new LanDeviceKey(agreement, signing);
             }
@@ -114,6 +114,6 @@ public sealed class LanDeviceKey : IDisposable
         _signing.Dispose();
     }
 
-    private static bool IsP256(ECParameters parameters) =>
-        parameters.Q is { X.Length: 32, Y.Length: 32 } && P256.IsPublicKey(P256.Export(parameters.Q));
+    private static bool IsP384(ECParameters parameters) =>
+        parameters.Q is { X.Length: 48, Y.Length: 48 } && P384.IsPublicKey(P384.Export(parameters.Q));
 }

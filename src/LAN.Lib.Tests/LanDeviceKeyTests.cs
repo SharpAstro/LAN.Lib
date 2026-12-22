@@ -32,15 +32,15 @@ public class LanDeviceKeyTests
     public void WhatIsNoKeyIsNotImported()
     {
         using var key = LanDeviceKey.Create();
-        using var otherCurve = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var otherCurve = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var text = key.Export();
         var parts = text.Split('.');
 
         string?[] notKeys =
         [
-            null, "", "p256-private.", "p256-private.AAAA.AAAA", text[..^12], text + ".AAAA", "p256." + parts[1] + "." + parts[2],
-            $"p256-private.{Base64Url.EncodeToString(otherCurve.ExportPkcs8PrivateKey())}.{parts[2]}",
-            $"p256-private.{parts[1]}.{Base64Url.EncodeToString(otherCurve.ExportPkcs8PrivateKey())}",
+            null, "", "p384-private.", "p384-private.AAAA.AAAA", text[..^12], text + ".AAAA", "p384." + parts[1] + "." + parts[2],
+            $"p384-private.{Base64Url.EncodeToString(otherCurve.ExportPkcs8PrivateKey())}.{parts[2]}",
+            $"p384-private.{parts[1]}.{Base64Url.EncodeToString(otherCurve.ExportPkcs8PrivateKey())}",
         ];
         foreach (var notKey in notKeys)
         {
@@ -80,17 +80,17 @@ public class LanDeviceKeyTests
         using var key = LanDeviceKey.Create();
         var keys = key.Public.AsSpan().ToArray();
 
-        foreach (var at in new[] { 0, 1, 64, 65, 129 })
+        foreach (var at in new[] { 0, 1, 96, 97, 193 })
         {
             var changed = (byte[])keys.Clone();
             changed[at] ^= 1;
             LanPeerKey.TryRead(changed, out _).ShouldBeFalse($"byte {at}");
-            LanPeerKey.TryParse("p256." + Base64Url.EncodeToString(changed), out _).ShouldBeFalse($"byte {at}");
+            LanPeerKey.TryParse("p384." + Base64Url.EncodeToString(changed), out _).ShouldBeFalse($"byte {at}");
         }
-        LanPeerKey.TryRead(new byte[130], out _).ShouldBeFalse("nothing but zeros");
+        LanPeerKey.TryRead(new byte[194], out _).ShouldBeFalse("nothing but zeros");
         LanPeerKey.TryRead(keys.AsSpan(1), out _).ShouldBeFalse("a byte short");
-        LanPeerKey.TryParse("p384." + key.Public.ToString()[5..], out _).ShouldBeFalse("another curve");
-        Should.Throw<CryptographicException>(() => key.Agreement.Agree(new byte[65]));
+        LanPeerKey.TryParse("p256." + key.Public.ToString()[5..], out _).ShouldBeFalse("another curve");
+        Should.Throw<CryptographicException>(() => key.Agreement.Agree(new byte[97]));
     }
 
     /// <summary>The field's own order is the number that is a coordinate only if nobody checks: it means zero.</summary>
@@ -98,8 +98,8 @@ public class LanDeviceKeyTests
     public void ACoordinateAsLargeAsTheFieldIsNoKey()
     {
         // (0, y) is on the curve, and (p, y) is the same point written wrongly.
-        var y = "66485c780e2f83d72433bd5d84a06bb6541c2af31dae871728bf856a174f93f4";
-        P256.IsPublicKey(Convert.FromHexString("04" + new string('0', 64) + y)).ShouldBeTrue();
-        P256.IsPublicKey(Convert.FromHexString("04ffffffff00000001000000000000000000000000ffffffffffffffffffffffff" + y)).ShouldBeFalse();
+        var y = "3cf99ef04f51a5ea630ba3f9f960dd593a14c9be39fd2bd215d3b4b08aaaf86bbf927f2c46e52ab06fb742b8850e521e";
+        P384.IsPublicKey(Convert.FromHexString("04" + new string('0', 96) + y)).ShouldBeTrue();
+        P384.IsPublicKey(Convert.FromHexString("04fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff" + y)).ShouldBeFalse();
     }
 }

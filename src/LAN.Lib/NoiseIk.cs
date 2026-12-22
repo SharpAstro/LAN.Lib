@@ -6,7 +6,7 @@ using System.Text;
 namespace LAN.Lib;
 
 /// <summary>
-/// The Noise protocol's IK handshake (https://noiseprotocol.org/noise.html, revision 34) with AES-GCM and SHA-256: two
+/// The Noise protocol's IK handshake (https://noiseprotocol.org/noise.html, revision 34) with AES-GCM and SHA-512: two
 /// messages between an initiator who knows the responder's long-term key and a responder who learns the initiator's.
 /// <code>
 /// &lt;- s
@@ -21,7 +21,10 @@ internal sealed class NoiseIk : IDisposable
 {
     public const int TagBytes = 16;
 
-    private const int HashBytes = 32;
+    private const int HashBytes = 64;
+
+    /// <summary>An AES-256 key: the first half of a derived one, which the specification cuts to this length.</summary>
+    private const int KeyBytes = 32;
 
     private readonly bool _initiator;
     private readonly IAgreementKey _own;
@@ -51,7 +54,7 @@ internal sealed class NoiseIk : IDisposable
         }
         else
         {
-            SHA256.HashData(name, _hash);
+            SHA512.HashData(name, _hash);
         }
         _hash.CopyTo(_chainingKey, 0);
         MixHash(prologue);
@@ -107,8 +110,8 @@ internal sealed class NoiseIk : IDisposable
     {
         Span<byte> keys = stackalloc byte[2 * HashBytes];
         Derive([], keys);
-        var fromInitiator = new AesGcm(keys[..HashBytes], TagBytes);
-        var fromResponder = new AesGcm(keys[HashBytes..], TagBytes);
+        var fromInitiator = new AesGcm(keys[..KeyBytes], TagBytes);
+        var fromResponder = new AesGcm(keys.Slice(HashBytes, KeyBytes), TagBytes);
         CryptographicOperations.ZeroMemory(keys);
         return _initiator ? (fromInitiator, fromResponder) : (fromResponder, fromInitiator);
     }
@@ -129,7 +132,7 @@ internal sealed class NoiseIk : IDisposable
 
     private void MixHash(ReadOnlySpan<byte> data)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         hash.AppendData(_hash);
         hash.AppendData(data);
         hash.GetHashAndReset(_hash);
@@ -143,7 +146,7 @@ internal sealed class NoiseIk : IDisposable
         CryptographicOperations.ZeroMemory(secret);
         mixed[..HashBytes].CopyTo(_chainingKey);
         CryptographicOperations.ZeroMemory(_key);
-        _key = mixed[HashBytes..].ToArray();
+        _key = mixed.Slice(HashBytes, KeyBytes).ToArray();
         _nonce = 0;
         CryptographicOperations.ZeroMemory(mixed);
     }
@@ -155,12 +158,12 @@ internal sealed class NoiseIk : IDisposable
     private void Derive(ReadOnlySpan<byte> secret, Span<byte> twoKeys)
     {
         Span<byte> temporary = stackalloc byte[HashBytes];
-        HMACSHA256.HashData(_chainingKey, secret, temporary);
-        HMACSHA256.HashData(temporary, [1], twoKeys[..HashBytes]);
+        HMACSHA512.HashData(_chainingKey, secret, temporary);
+        HMACSHA512.HashData(temporary, [1], twoKeys[..HashBytes]);
         Span<byte> second = stackalloc byte[HashBytes + 1];
         twoKeys[..HashBytes].CopyTo(second);
         second[HashBytes] = 2;
-        HMACSHA256.HashData(temporary, second, twoKeys[HashBytes..]);
+        HMACSHA512.HashData(temporary, second, twoKeys[HashBytes..]);
         CryptographicOperations.ZeroMemory(temporary);
         CryptographicOperations.ZeroMemory(second);
     }

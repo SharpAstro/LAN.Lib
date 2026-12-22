@@ -149,10 +149,14 @@ await grants.GrantAsync("Laptop", asker.Peer, ct);
                                          // keep found.Peer.ToString() beside the node's address
 ```
 
-Let one ask wait at a time (`LanInvites<T>`, the answerer in its payload), and show the code each time: somebody in the
-middle gets one chance in a million per try, and each try has to put a new code on the node's screen.
+Let one ask wait at a time (`LanInvites<T>`, the answerer in its payload), and show the code each time. Somebody in the
+middle gets one chance in a million per try, and breaking a pairing off is how they throw away a code that does not suit. So
+**never start a failed pairing again by itself**: say that it failed, and let a person start the next.
 
-**3. A session** each time they talk. Its keys are fresh and kept nowhere, so a machine's key stolen later opens nothing
+A grant to a key is saved like any other: `LanGrantFile` writes the key as text, and so does an application's own JSON
+serializer, a source-generated one included.
+
+**3. A session** each time they talk. Its keys are fresh and kept nowhere, so a machine's key stolen later opens no message
 recorded earlier.
 
 ```csharp
@@ -179,7 +183,8 @@ else if (!session.TryOpen(command, out var message, out var why)) { /* altered, 
 - A relay still sees who talks when, and how much.
 
 The bytes are written down in [docs/paired-encryption.md](https://github.com/SharpAstro/LAN.Lib/blob/main/docs/paired-encryption.md),
-with test vectors for another implementation. .NET has no AES-GCM in a browser, so a web client needs one.
+with test vectors for another implementation. .NET has no AES-GCM in a browser, so a web client needs one. The keys are on
+P-384 and not on the more usual P-256 or X25519, which have been under suspicion since December 2026; that page says why.
 
 ## Usage
 

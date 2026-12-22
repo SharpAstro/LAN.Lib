@@ -177,9 +177,36 @@ public sealed class LanSessionTests : IDisposable
         why.ShouldBe(LanRefusal.Altered);
 
         // Somebody paired who shows another machine's signing key beside its own agreement key.
-        using var handshake = new NoiseIk(LanSession.Noise, LanSession.Prologue, _stranger.Agreement, P256AgreementKey.Create(), _node.Public.Agreement.ToArray());
+        using var handshake = new NoiseIk(LanSession.Noise, LanSession.Prologue(_node.Public), _stranger.Agreement, P384AgreementKey.Create(), _node.Public.Agreement.ToArray());
         byte[] mixed = [LanSession.HelloType, LanSession.Suite, .. handshake.WriteFirst(_client.Public.Signing)];
         LanSession.TryAnswer(_node, mixed, key => key == _client.Public || key == _stranger.Public, out _, out _, out why).ShouldBeFalse();
+        why.ShouldBe(LanRefusal.NotPaired);
+    }
+
+    /// <summary>
+    /// A machine can pair with somebody else's agreement key beside its own signing key, and pairing cannot tell. What it
+    /// must not get out of it is the client's command to it carried out by the key's owner, which the client paired with too.
+    /// </summary>
+    [Fact]
+    public void AMachineThatShowsAnothersAgreementKeyCannotPassAHelloOnToIt()
+    {
+        var shown = new LanPeerKey(_node.Public.Agreement, _stranger.Public.Signing);
+        var asker = new LanPairingAsker(_client);
+        var body = LanPairing.Body(LanPairing.RevealType, shown, new byte[LanPairing.NonceBytes]);
+        var commitment = LanPairing.Commitment(body);
+        asker.TryShowKey(commitment, out var key, out _).ShouldBeTrue();
+        byte[] signed = [.. commitment, .. key.AsSpan(0, LanPairing.BodyBytes), .. body];
+        asker.TryFinish([.. body, .. _stranger.SignOwn(LanPairing.AnswererPurpose, signed)], out var paired, out _).ShouldBeTrue();
+        paired.Peer.ShouldBe(shown);
+
+        using var ask = new LanSessionAsk(_client, paired.Peer);
+        LanSession.TryAnswer(_node, ask.Hello, asking => asking == _client.Public, out _, out _, out var why).ShouldBeFalse("it is not to this machine");
+        why.ShouldBe(LanRefusal.Altered);
+
+        // The other way round: a grant to such a key is not one the key's owner can be taken for.
+        using var toNode = new LanSessionAsk(_client, _node.Public);
+        var hostile = new LanPeerKey(_client.Public.Agreement, _stranger.Public.Signing);
+        LanSession.TryAnswer(_node, toNode.Hello, asking => asking == hostile, out _, out _, out why).ShouldBeFalse();
         why.ShouldBe(LanRefusal.NotPaired);
     }
 
@@ -225,8 +252,8 @@ public sealed class LanSessionTests : IDisposable
         Refusal(With(ask.Hello, 0, 2)).ShouldBe(LanRefusal.Malformed);
         Refusal(With(ask.Hello, 1, 9)).ShouldBe(LanRefusal.UnknownSuite);
         Refusal(With(ask.Hello, 40, (byte)(ask.Hello[40] ^ 1))).ShouldBe(LanRefusal.Malformed, "its one-time key is off the curve");
-        Refusal(With(ask.Hello, 100, (byte)(ask.Hello[100] ^ 1))).ShouldBe(LanRefusal.Altered);
-        Refusal(With(ask.Hello, 200, (byte)(ask.Hello[200] ^ 1))).ShouldBe(LanRefusal.Altered);
+        Refusal(With(ask.Hello, 150, (byte)(ask.Hello[150] ^ 1))).ShouldBe(LanRefusal.Altered);
+        Refusal(With(ask.Hello, 300, (byte)(ask.Hello[300] ^ 1))).ShouldBe(LanRefusal.Altered);
         ask.TryOpen(ask.Hello, out _, out var why).ShouldBeFalse();
         why.ShouldBe(LanRefusal.Malformed);
 

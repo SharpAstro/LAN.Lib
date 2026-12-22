@@ -4,6 +4,8 @@ using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace LAN.Lib;
 
@@ -11,17 +13,22 @@ namespace LAN.Lib;
 /// Who a paired machine is: its two public keys, one it agrees session keys with (<see cref="LanSession"/>) and one it
 /// signs with (<see cref="LanDeviceKey.Sign"/>). Nothing in it is secret, but <b>which</b> keys a machine trusts is what
 /// pairing decides, so keep them where another user cannot write.
+/// <para><b>The two are one identity, and are compared as one.</b> Pairing proves the signing key, whose holder vouches for
+/// the agreement key beside it; a session proves the agreement key, and opens only if both ends mean the same two. Look a
+/// machine up by the whole, never by half.</para>
 /// </summary>
-/// <remarks>Its text (<see cref="ToString"/>, <see cref="TryParse"/>) names the algorithms: <c>p256.</c> and the bytes in
-/// base64url. There is one set so far, P-256 for both keys, with AES-256-GCM and SHA-256.</remarks>
+/// <remarks>Its text (<see cref="ToString"/>, <see cref="TryParse"/>, and the same in JSON) names the algorithms:
+/// <c>p384.</c> and the bytes in base64url. There is one set so far, P-384 for both keys, with AES-256-GCM, SHA-384 and
+/// SHA-512.</remarks>
+[JsonConverter(typeof(LanPeerKeyJsonConverter))]
 public sealed class LanPeerKey : IEquatable<LanPeerKey>
 {
-    internal const int Bytes = 2 * P256.PublicKeyBytes;
+    internal const int Bytes = 2 * P384.PublicKeyBytes;
 
     /// <summary>The purposes this library signs for itself, which no application may sign under.</summary>
     internal const string OwnPurposes = "LAN.Lib ";
 
-    private const string Prefix = "p256.";
+    private const string Prefix = "p384.";
     private static readonly byte[] SignatureDomain = "LAN.Lib signature 1\0"u8.ToArray();
 
     private readonly byte[] _keys;
@@ -32,9 +39,9 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
 
     internal ReadOnlySpan<byte> AsSpan() => _keys;
 
-    internal ReadOnlySpan<byte> Agreement => _keys.AsSpan(0, P256.PublicKeyBytes);
+    internal ReadOnlySpan<byte> Agreement => _keys.AsSpan(0, P384.PublicKeyBytes);
 
-    internal ReadOnlySpan<byte> Signing => _keys.AsSpan(P256.PublicKeyBytes);
+    internal ReadOnlySpan<byte> Signing => _keys.AsSpan(P384.PublicKeyBytes);
 
     /// <summary>Reads the text <see cref="ToString"/> gives; false for anything else, a key that is no key included.</summary>
     public static bool TryParse(string? text, [NotNullWhen(true)] out LanPeerKey? key)
@@ -50,7 +57,7 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
 
     internal static bool TryRead(ReadOnlySpan<byte> bytes, [NotNullWhen(true)] out LanPeerKey? key)
     {
-        key = bytes.Length == Bytes && P256.IsPublicKey(bytes[..P256.PublicKeyBytes]) && P256.IsPublicKey(bytes[P256.PublicKeyBytes..])
+        key = bytes.Length == Bytes && P384.IsPublicKey(bytes[..P384.PublicKeyBytes]) && P384.IsPublicKey(bytes[P384.PublicKeyBytes..])
             ? new LanPeerKey(bytes.ToArray())
             : null;
         return key is not null;
@@ -69,11 +76,11 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
 
     internal bool VerifyOwn(string purpose, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature)
     {
-        if (signature.Length != P256.SignatureBytes)
+        if (signature.Length != P384.SignatureBytes)
         {
             return false;
         }
-        using var key = ECDsa.Create(P256.Import(Signing));
+        using var key = ECDsa.Create(P384.Import(Signing));
         return key.VerifyHash(HashToSign(purpose, data), signature);
     }
 
@@ -92,7 +99,7 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
         var name = Encoding.UTF8.GetBytes(purpose);
         Span<byte> length = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(length, name.Length);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA384);
         hash.AppendData(SignatureDomain);
         hash.AppendData(length);
         hash.AppendData(name);
@@ -115,4 +122,21 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
     public static bool operator ==(LanPeerKey? left, LanPeerKey? right) => left is null ? right is null : left.Equals(right);
 
     public static bool operator !=(LanPeerKey? left, LanPeerKey? right) => !(left == right);
+}
+
+/// <summary>
+/// A <see cref="LanPeerKey"/> in JSON: its text, as <see cref="LanGrantFile"/> writes it. The type names this itself, so an
+/// application that keeps its <see cref="LanGrant"/>s with its own serializer, a source-generated one included, needs no
+/// setting for it. Text that is no key is a <see cref="JsonException"/> and never a missing key, which the next save would lose.
+/// </summary>
+public sealed class LanPeerKeyJsonConverter : JsonConverter<LanPeerKey>
+{
+    /// <inheritdoc/>
+    public override LanPeerKey Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && LanPeerKey.TryParse(reader.GetString(), out var key)
+            ? key
+            : throw new JsonException("Not a machine's key, or one this version cannot read");
+
+    /// <inheritdoc/>
+    public override void Write(Utf8JsonWriter writer, LanPeerKey value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
 }
