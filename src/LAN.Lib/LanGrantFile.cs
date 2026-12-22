@@ -35,7 +35,9 @@ public sealed class LanGrantFile(string path) : ILanGrantStore
         {
             var label = g.GetProperty("label").GetString()!;
             LanPeerKey? peerKey = null;
-            if (g.TryGetProperty("peerKey", out var text) && !LanPeerKey.TryParse(text.GetString(), out peerKey))
+            // A null is no key: an application's own serializer writes one for every grant to a token.
+            if (g.TryGetProperty("peerKey", out var text) && text.ValueKind != JsonValueKind.Null
+                && !LanPeerKey.TryParse(text.GetString(), out peerKey))
             {
                 // Read as "no key", it would be lost at the next save.
                 throw new FormatException($"The grant to {label} in {Path} is to a key this version cannot read");

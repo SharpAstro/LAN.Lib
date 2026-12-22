@@ -70,6 +70,11 @@ internal static class LanPairing
 /// somebody in the middle knows the code before the asker does and can break off when it does not suit, which looks like a
 /// failed connection. So <b>an application must not start a pairing again by itself</b>: a failed one is shown, and a person
 /// starts the next.</para>
+/// <para><b>This side must limit the tries too.</b> Somebody in the middle can hold the real asker waiting, its code already
+/// settled, and ask this side again and again until the codes match. A code on a screen costs no person anything. So after
+/// an ask that was broken off, <b>take no new one until a person here opens pairing again</b>, or only after a pause that
+/// grows with each. Nothing in this library does that: an object of this class knows of one ask only, and
+/// <see cref="LanInvites{T}"/> takes the next as soon as the last is withdrawn or lapses.</para>
 /// <para><b>One use.</b> A second key for the same commitment is refused, since by then this side's half is known. Ask one at
 /// a time (<see cref="LanInvites{T}"/>), so an ask nobody finishes costs a waiting slot and not memory without end.</para>
 /// </summary>

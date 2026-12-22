@@ -110,7 +110,8 @@ env:
   # next time it saves, so those machines must pair again.
   # NOT included: nothing is sent (the app carries the bytes), where the private key is kept (the app's credential store),
   # when a message was sent (put a time in it), a browser client (.NET has no AES-GCM there), and a post-quantum key
-  # exchange (ML-KEM), which would be a second suite: .NET 10 has it only on Windows 11 and on Linux with OpenSSL 3.5.
+  # exchange (ML-KEM), which would be a second suite: .NET 10 has it only on Windows 11 and on Linux with OpenSSL 3.5. Nor a limit
+  # on pairing tries: both ends' applications must set one (docs/paired-encryption.md), the node's included.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release

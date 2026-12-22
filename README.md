@@ -151,7 +151,13 @@ await grants.GrantAsync("Laptop", asker.Peer, ct);
 
 Let one ask wait at a time (`LanInvites<T>`, the answerer in its payload), and show the code each time. Somebody in the
 middle gets one chance in a million per try, and breaking a pairing off is how they throw away a code that does not suit. So
-**never start a failed pairing again by itself**: say that it failed, and let a person start the next.
+both ends limit the tries, and the library does neither for you:
+
+- **The client never starts a failed pairing again by itself**: it says that it failed, and lets a person start the next.
+- **After an ask that was broken off, the node takes no new one** until a person there opens pairing again, or only after a
+  pause that grows with each. `LanInvites<T>` frees its slot as soon as an ask is withdrawn or lapses, so this is your
+  code to write. Without it, somebody in the middle holds the client waiting and asks the node hundreds of times a second
+  until its code is the client's.
 
 A grant to a key is saved like any other: `LanGrantFile` writes the key as text, and so does an application's own JSON
 serializer, a source-generated one included.
