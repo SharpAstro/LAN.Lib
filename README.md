@@ -145,6 +145,7 @@ node.TryReveal(key, out var asker, out var reveal, out var why);
 //   reveal  ---------------------------->
                                          client.TryFinish(reveal, out var found, out why);
 // show asker.Code                       // show found.Code
+// both go on only once a person says that both screens show the same code
 await grants.GrantAsync("Laptop", asker.Peer, ct);
                                          // keep found.Peer.ToString() beside the node's address
 ```
