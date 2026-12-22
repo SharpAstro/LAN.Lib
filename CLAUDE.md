@@ -137,7 +137,8 @@ Reading these files in order builds the full picture:
   project's own vector, so a failing vector means the code is wrong, not the file. What must stay as it is:
   - **The pairing's order.** The answerer commits before it sees the asker's key, reveals ONCE per commitment, and the
     signatures stay out of the code (a signer can make many, and would search them for a matching code). Each of those is
-    what makes six digits enough, and each has a test that forges what it stops.
+    what makes six digits enough, and each has a test that forges what it stops. They also rest on a limit the library does
+    NOT enforce: after an ask is broken off, the application that answers takes no new one without a person or a growing pause.
   - **The session's prologue holds the answerer's whole key.** Pairing proves the signing half and only vouches for the
     agreement half, and the handshake knows the answerer by the agreement half alone. With one half, a machine that paired
     with somebody else's agreement key could pass a hello on to its owner, who would carry out the command (pilot's review

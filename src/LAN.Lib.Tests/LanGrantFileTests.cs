@@ -88,6 +88,20 @@ public sealed class LanGrantFileTests : IDisposable
         found.Label.ShouldBe("Laptop");
     }
 
+    /// <summary>An application's own serializer writes <c>"peerKey": null</c> for a grant to a token.</summary>
+    [Fact]
+    public async Task ANullKeyIsNoKey()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "grants.json");
+        File.WriteAllText(path, """[{ "id": "1", "label": "Tablet", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "ab", "peerKey": null }]""");
+
+        var grant = (await new LanGrantFile(path).LoadAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+
+        grant.Label.ShouldBe("Tablet");
+        grant.PeerKey.ShouldBeNull();
+    }
+
     [Fact]
     public async Task AKeyItCannotReadIsSaidAndNotDropped()
     {
