@@ -66,10 +66,9 @@ internal static class LanPairing
 /// choosing its own could try a million until both screens agreed. Held to its hash, this side cannot choose late, and the
 /// asker has shown its key before this side's is known, so neither end leaves anything to search: one try, one chance in a
 /// million.</para>
-/// <para><b>A try must cost a person something.</b> Towards this side, each puts a new code on its screen. Towards the asker,
-/// somebody in the middle knows the code before the asker does and can break off when it does not suit, which looks like a
-/// failed connection. So <b>an application must not start a pairing again by itself</b>: a failed one is shown, and a person
-/// starts the next.</para>
+/// <para><b>A try towards the asker must cost a person something.</b> Somebody in the middle knows the code before the asker
+/// does and can break off when it does not suit, which looks like a failed connection. So <b>an application must not start a
+/// pairing again by itself</b>: a failed one is shown, and a person starts the next.</para>
 /// <para><b>This side must limit the tries too.</b> Somebody in the middle can hold the real asker waiting, its code already
 /// settled, and ask this side again and again until the codes match. A code on a screen costs no person anything. So after
 /// an ask that was broken off, <b>take no new one until a person here opens pairing again</b>, or only after a pause that
