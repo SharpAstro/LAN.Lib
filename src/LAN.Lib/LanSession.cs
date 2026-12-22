@@ -10,7 +10,7 @@ namespace LAN.Lib;
 /// WebSocket, a row in a database. Nothing here sends anything.
 /// <para><b>Starting one</b> takes one round trip: the asker's <see cref="LanSessionAsk.Hello"/>, answered by
 /// <see cref="TryAnswer(LanDeviceKey, ReadOnlySpan{byte}, Func{LanPeerKey, bool}, out LanSession, out byte[], out LanRefusal)"/>, finished by <see cref="LanSessionAsk.TryOpen"/>. Its keys are fresh and are kept nowhere, so a
-/// machine's key stolen later opens nothing that was recorded earlier.</para>
+/// machine's key stolen later opens no message that was recorded earlier. (A recorded hello then does show who asked.)</para>
 /// <para><b>A hello is not yet a request.</b> Somebody who recorded one can send it again and be answered, and can do nothing
 /// with the answer. So act on a message that opens, never on a hello, and bound how many sessions are kept.</para>
 /// <para><b>Messages open in the order they were sealed.</b> One that was changed, comes twice or comes early is refused and
@@ -26,7 +26,7 @@ public sealed class LanSession : IDisposable
     internal const byte AnswerType = 0x02;
     internal const byte MessageType = 0x03;
     internal const byte Suite = 1;
-    internal const string Noise = "Noise_IK_P256_AESGCM_SHA256";
+    internal const string Noise = "Noise_IK_P384_AESGCM_SHA512";
 
     /// <summary>How much one session seals before another must be started: 64 GiB. AES-GCM's margin shrinks with the square
     /// of what one key has encrypted, and this keeps it far from mattering.</summary>
@@ -36,8 +36,8 @@ public sealed class LanSession : IDisposable
     public const int Overhead = MessageHeaderBytes + NoiseIk.TagBytes;
 
     internal const int HeaderBytes = 2;
-    internal const int HelloBytes = HeaderBytes + P256.PublicKeyBytes + (P256.PublicKeyBytes + NoiseIk.TagBytes) + (P256.PublicKeyBytes + NoiseIk.TagBytes);
-    internal const int AnswerBytes = HeaderBytes + P256.PublicKeyBytes + NoiseIk.TagBytes;
+    internal const int HelloBytes = HeaderBytes + P384.PublicKeyBytes + (P384.PublicKeyBytes + NoiseIk.TagBytes) + (P384.PublicKeyBytes + NoiseIk.TagBytes);
+    internal const int AnswerBytes = HeaderBytes + P384.PublicKeyBytes + NoiseIk.TagBytes;
 
     private const int MessageHeaderBytes = 1 + sizeof(ulong);
 
@@ -59,7 +59,10 @@ public sealed class LanSession : IDisposable
     /// <summary>The same at both ends and different for every session: what an application finds this session by. Not a secret.</summary>
     public string Id { get; }
 
-    /// <summary>The machine at the other end, proven.</summary>
+    /// <summary>
+    /// The machine at the other end: it holds this key's agreement half, and both ends mean the same two keys. So it is the
+    /// machine this key was paired as, and not another one whose agreement key that machine showed as its own.
+    /// </summary>
     public LanPeerKey Peer { get; }
 
     /// <summary>How many bytes this end has sealed, against <see cref="MostBytes"/>.</summary>
@@ -68,7 +71,9 @@ public sealed class LanSession : IDisposable
     /// <summary>
     /// Answers a <paramref name="hello"/>: true with the <paramref name="session"/> and the <paramref name="answer"/> to send
     /// back. Only a machine that already has this one's public key can make a hello that gets as far as
-    /// <paramref name="isPaired"/>, which says whether the asker, proven by then, is one to talk to.
+    /// <paramref name="isPaired"/>, which says whether the asker is one to talk to. By then the asker has proven its
+    /// agreement key and named its signing key, so <b>look up the whole key</b>: that the two belong together is what
+    /// pairing proved.
     /// </summary>
     public static bool TryAnswer(
         LanDeviceKey own,
@@ -100,11 +105,11 @@ public sealed class LanSession : IDisposable
             return false;
         }
 
-        using var handshake = new NoiseIk(Noise, Prologue, own.Agreement, ephemeral ?? P256AgreementKey.Create(), peer: null);
+        using var handshake = new NoiseIk(Noise, Prologue(own.Public), own.Agreement, ephemeral ?? P384AgreementKey.Create(), peer: null);
         LanPeerKey? peer;
         try
         {
-            // The asker's signing key travels inside, so the whole of its key is proven and looked up, not half of it.
+            // The asker's signing key travels inside, so that the whole of its key can be looked up and not half of it.
             var signing = handshake.ReadFirst(hello[HeaderBytes..]);
             if (!LanPeerKey.TryRead([.. handshake.Peer, .. signing], out peer))
             {
@@ -206,13 +211,18 @@ public sealed class LanSession : IDisposable
         }
     }
 
-    /// <summary>Mixed into the handshake at both ends, so two versions that mean different things never agree on a key.</summary>
-    internal static ReadOnlySpan<byte> Prologue => "LAN.Lib session 1"u8;
+    /// <summary>
+    /// Mixed into the handshake at both ends, so two that mean different things never agree on a key: another version, or
+    /// <b>another machine</b>. The handshake by itself knows the answerer by its agreement key alone. A machine that paired
+    /// with that key of somebody else's beside its own signing key could then pass a hello on to its real owner, and a
+    /// command meant for the one would be carried out by the other.
+    /// </summary>
+    internal static byte[] Prologue(LanPeerKey answerer) => [.. "LAN.Lib session 1\0"u8, .. answerer.AsSpan()];
 
     internal static LanRefusal CheckHeader(ReadOnlySpan<byte> message, byte type, int length) =>
         message.Length < HeaderBytes || message[0] != type ? LanRefusal.Malformed
         : message[1] != Suite ? LanRefusal.UnknownSuite
-        : message.Length != length || !P256.IsPublicKey(message.Slice(HeaderBytes, P256.PublicKeyBytes)) ? LanRefusal.Malformed
+        : message.Length != length || !P384.IsPublicKey(message.Slice(HeaderBytes, P384.PublicKeyBytes)) ? LanRefusal.Malformed
         : LanRefusal.None;
 }
 
@@ -228,7 +238,7 @@ public sealed class LanSessionAsk : IDisposable
     /// <param name="own">This machine's key.</param>
     /// <param name="peer">The machine to talk to, as pairing left it: nobody else can read the hello or answer it.</param>
     public LanSessionAsk(LanDeviceKey own, LanPeerKey peer)
-        : this(own, peer, P256AgreementKey.Create())
+        : this(own, peer, P384AgreementKey.Create())
     {
     }
 
@@ -237,7 +247,7 @@ public sealed class LanSessionAsk : IDisposable
         ArgumentNullException.ThrowIfNull(own);
         ArgumentNullException.ThrowIfNull(peer);
         _peer = peer;
-        _handshake = new NoiseIk(LanSession.Noise, LanSession.Prologue, own.Agreement, ephemeral, peer.Agreement.ToArray());
+        _handshake = new NoiseIk(LanSession.Noise, LanSession.Prologue(peer), own.Agreement, ephemeral, peer.Agreement.ToArray());
         _hello = [LanSession.HelloType, LanSession.Suite, .. _handshake.WriteFirst(own.Public.Signing)];
     }
 

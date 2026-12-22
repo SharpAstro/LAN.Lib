@@ -7,7 +7,8 @@ using System.Security.Cryptography;
 namespace LAN.Lib;
 
 /// <summary>
-/// The machine at the other end of a pairing, <b>not trusted yet</b>: <see cref="Peer"/> is who it says it is, and
+/// The machine at the other end of a pairing, <b>not trusted yet</b>: <see cref="Peer"/> is who it says it is (it has the
+/// signing key, and vouches for the agreement key, which only a <see cref="LanSession"/> proves), and
 /// <see cref="Code"/> is what both screens must show before a person says so. Only then keep the key: the answering side
 /// with <see cref="LanGrants.GrantAsync(string, LanPeerKey, System.Threading.CancellationToken)"/>, the asking side beside
 /// the peer's address.
@@ -25,11 +26,11 @@ internal static class LanPairing
     public const int NonceBytes = 32;
 
     public const int HeaderBytes = 2;
-    public const int CommitmentBytes = HeaderBytes + SHA256.HashSizeInBytes;
+    public const int CommitmentBytes = HeaderBytes + SHA384.HashSizeInBytes;
 
     /// <summary>A key message's or a reveal's signed part: the header, the keys and the nonce.</summary>
     public const int BodyBytes = HeaderBytes + LanPeerKey.Bytes + NonceBytes;
-    public const int KeyMessageBytes = BodyBytes + P256.SignatureBytes;
+    public const int KeyMessageBytes = BodyBytes + P384.SignatureBytes;
 
     public const string AskerPurpose = LanPeerKey.OwnPurposes + "pairing 1 asker";
     public const string AnswererPurpose = LanPeerKey.OwnPurposes + "pairing 1 answerer";
@@ -38,7 +39,7 @@ internal static class LanPairing
 
     /// <summary>What the answering side says first: a hash that holds it to the reveal it will make, and gives none of it away.</summary>
     public static byte[] Commitment(ReadOnlySpan<byte> reveal) =>
-        [CommitmentType, Suite, .. SHA256.HashData([.. "LAN.Lib pairing 1 commitment\0"u8, .. reveal])];
+        [CommitmentType, Suite, .. SHA384.HashData([.. "LAN.Lib pairing 1 commitment\0"u8, .. reveal])];
 
     /// <summary>
     /// The code both ends work out from everything said. The signatures are left out on purpose: whoever signs can make
@@ -46,7 +47,7 @@ internal static class LanPairing
     /// </summary>
     public static string Code(ReadOnlySpan<byte> commitment, ReadOnlySpan<byte> askerBody, ReadOnlySpan<byte> reveal)
     {
-        var hash = SHA256.HashData([.. "LAN.Lib pairing 1 code\0"u8, .. commitment, .. askerBody, .. reveal]);
+        var hash = SHA384.HashData([.. "LAN.Lib pairing 1 code\0"u8, .. commitment, .. askerBody, .. reveal]);
         return (BinaryPrimitives.ReadUInt64BigEndian(hash) % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
     }
 
@@ -64,7 +65,11 @@ internal static class LanPairing
 /// <para><b>Why a commitment.</b> Six digits are few enough to search. Somebody in the middle who saw one side's key before
 /// choosing its own could try a million until both screens agreed. Held to its hash, this side cannot choose late, and the
 /// asker has shown its key before this side's is known, so neither end leaves anything to search: one try, one chance in a
-/// million, and <b>each try puts a code on this machine's screen</b>.</para>
+/// million.</para>
+/// <para><b>A try must cost a person something.</b> Towards this side, each puts a new code on its screen. Towards the asker,
+/// somebody in the middle knows the code before the asker does and can break off when it does not suit, which looks like a
+/// failed connection. So <b>an application must not start a pairing again by itself</b>: a failed one is shown, and a person
+/// starts the next.</para>
 /// <para><b>One use.</b> A second key for the same commitment is refused, since by then this side's half is known. Ask one at
 /// a time (<see cref="LanInvites{T}"/>), so an ask nobody finishes costs a waiting slot and not memory without end.</para>
 /// </summary>
@@ -138,7 +143,8 @@ public sealed class LanPairingAnswerer
 
 /// <summary>
 /// The side of a pairing that asks, a client say: it answers the commitment with its key, then checks that what is revealed
-/// is what was committed to. See <see cref="LanPairingAnswerer"/> for why it goes in that order.
+/// is what was committed to. See <see cref="LanPairingAnswerer"/> for why it goes in that order, and why only a person starts
+/// a failed one again.
 /// </summary>
 public sealed class LanPairingAsker
 {

@@ -16,21 +16,24 @@ internal interface IAgreementKey : IDisposable
     byte[] Agree(ReadOnlySpan<byte> peerPublicKey);
 }
 
-/// <summary>NIST P-256: public keys as uncompressed X9.62 points (<c>04 || X || Y</c>).</summary>
-internal static class P256
+/// <summary>
+/// NIST P-384: public keys as uncompressed X9.62 points (<c>04 || X || Y</c>). Not P-256 or Curve25519: since December
+/// 2026 the 256-bit curves are under suspicion (docs/paired-encryption.md), and .NET has this one wherever it has P-256.
+/// </summary>
+internal static class P384
 {
-    public const int PublicKeyBytes = 65;
-    public const int SignatureBytes = 64;
+    public const int PublicKeyBytes = 97;
+    public const int SignatureBytes = 96;
 
-    private const int CoordinateBytes = 32;
+    private const int CoordinateBytes = 48;
 
-    private static readonly BigInteger P = Hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
-    private static readonly BigInteger B = Hex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+    private static readonly BigInteger P = Hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff");
+    private static readonly BigInteger B = Hex("b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef");
 
     /// <summary>
     /// Whether <paramref name="key"/> is a point on the curve. Checked here rather than left to the platform's import: an
     /// agreement with a point that is not on it can give the private key away, and what each platform checks is its own
-    /// affair. P-256 has no small subgroup, so on the curve is all there is to check.
+    /// affair. P-384 has no small subgroup, so on the curve is all there is to check.
     /// </summary>
     public static bool IsPublicKey(ReadOnlySpan<byte> key)
     {
@@ -46,10 +49,10 @@ internal static class P256
     public static ECParameters Import(ReadOnlySpan<byte> key) => IsPublicKey(key)
         ? new ECParameters
         {
-            Curve = ECCurve.NamedCurves.nistP256,
+            Curve = ECCurve.NamedCurves.nistP384,
             Q = new ECPoint { X = key.Slice(1, CoordinateBytes).ToArray(), Y = key.Slice(1 + CoordinateBytes, CoordinateBytes).ToArray() },
         }
-        : throw new CryptographicException("Not a point on P-256");
+        : throw new CryptographicException("Not a point on P-384");
 
     public static byte[] Export(ECPoint point)
     {
@@ -63,19 +66,19 @@ internal static class P256
     private static BigInteger Hex(string digits) => BigInteger.Parse("0" + digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 }
 
-/// <summary>A P-256 key pair to agree with. One at a time: a node answers several sessions with its one key, and the
+/// <summary>A P-384 key pair to agree with. One at a time: a node answers several sessions with its one key, and the
 /// platform's key objects are not safe to share between threads.</summary>
-internal sealed class P256AgreementKey(ECDiffieHellman key) : IAgreementKey
+internal sealed class P384AgreementKey(ECDiffieHellman key) : IAgreementKey
 {
     private readonly object _gate = new object();
 
-    public byte[] PublicKey { get; } = P256.Export(key.ExportParameters(includePrivateParameters: false).Q);
+    public byte[] PublicKey { get; } = P384.Export(key.ExportParameters(includePrivateParameters: false).Q);
 
-    public static P256AgreementKey Create() => new P256AgreementKey(ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256));
+    public static P384AgreementKey Create() => new P384AgreementKey(ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384));
 
     public byte[] Agree(ReadOnlySpan<byte> peerPublicKey)
     {
-        using var peer = ECDiffieHellman.Create(P256.Import(peerPublicKey));
+        using var peer = ECDiffieHellman.Create(P384.Import(peerPublicKey));
         using var peerKey = peer.PublicKey;
         lock (_gate)
         {

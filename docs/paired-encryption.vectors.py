@@ -15,19 +15,23 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
 
 
-def sha(*parts):
-    return hashlib.sha256(b"".join(parts)).digest()
+def sha384(*parts):
+    return hashlib.sha384(b"".join(parts)).digest()
+
+
+def sha512(*parts):
+    return hashlib.sha512(b"".join(parts)).digest()
 
 
 def private(name):
-    return ec.derive_private_key(int.from_bytes(sha(b"LAN.Lib test key: ", name.encode()), "big") % ORDER, ec.SECP256R1())
+    return ec.derive_private_key(int.from_bytes(sha512(b"LAN.Lib test key: ", name.encode()), "big") % ORDER, ec.SECP384R1())
 
 
 def scalar(key):
-    return key.private_numbers().private_value.to_bytes(32, "big")
+    return key.private_numbers().private_value.to_bytes(48, "big")
 
 
 def point(key):
@@ -35,34 +39,35 @@ def point(key):
 
 
 def agree(key, peer):
-    return key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), peer))
+    return key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(), peer))
 
 
 def sign(key, purpose, *data):
-    digest = sha(b"LAN.Lib signature 1\0", len(purpose).to_bytes(4, "big"), purpose, *data)
-    der = key.sign(digest, ec.ECDSA(utils.Prehashed(hashes.SHA256()), deterministic_signing=True))
+    digest = sha384(b"LAN.Lib signature 1\0", len(purpose).to_bytes(4, "big"), purpose, *data)
+    der = key.sign(digest, ec.ECDSA(utils.Prehashed(hashes.SHA384()), deterministic_signing=True))
     r, s = utils.decode_dss_signature(der)
-    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    return r.to_bytes(48, "big") + s.to_bytes(48, "big")
 
 
 class Noise:
     """The symmetric state of the Noise specification, section 5.2."""
 
     def __init__(self, name, prologue):
-        self.h = self.ck = name.ljust(32, b"\0")
+        self.h = self.ck = name.ljust(64, b"\0")
         self.k, self.n = None, 0
         self.mix_hash(prologue)
 
     def mix_hash(self, data):
-        self.h = sha(self.h, data)
+        self.h = sha512(self.h, data)
 
     def hkdf(self, secret):
-        temp = hmac.digest(self.ck, secret, "sha256")
-        first = hmac.digest(temp, b"\1", "sha256")
-        return first, hmac.digest(temp, first + b"\2", "sha256")
+        temp = hmac.digest(self.ck, secret, "sha512")
+        first = hmac.digest(temp, b"\1", "sha512")
+        return first, hmac.digest(temp, first + b"\2", "sha512")
 
     def mix_key(self, secret):
-        self.ck, self.k = self.hkdf(secret)
+        self.ck, key = self.hkdf(secret)
+        self.k = key[:32]
         self.n = 0
 
     def seal(self, plain):
@@ -78,13 +83,13 @@ asker_key = point(asker) + point(asker_sign)
 answerer_key = point(answerer) + point(answerer_sign)
 
 # Pairing.
-asker_nonce, answerer_nonce = sha(b"asker nonce"), sha(b"answerer nonce")
+asker_nonce, answerer_nonce = sha512(b"asker nonce")[:32], sha512(b"answerer nonce")[:32]
 KEY = b"\x12\1" + asker_key + asker_nonce
 REVEAL = b"\x13\1" + answerer_key + answerer_nonce
-commitment = b"\x11\1" + sha(b"LAN.Lib pairing 1 commitment\0", REVEAL)
+commitment = b"\x11\1" + sha384(b"LAN.Lib pairing 1 commitment\0", REVEAL)
 key = KEY + sign(asker_sign, b"LAN.Lib pairing 1 asker", commitment, KEY)
 reveal = REVEAL + sign(answerer_sign, b"LAN.Lib pairing 1 answerer", commitment, KEY, REVEAL)
-code = int.from_bytes(sha(b"LAN.Lib pairing 1 code\0", commitment, KEY, REVEAL)[:8], "big") % 1_000_000
+code = int.from_bytes(sha384(b"LAN.Lib pairing 1 code\0", commitment, KEY, REVEAL)[:8], "big") % 1_000_000
 
 # Session. The asker's one-time key is the first whose secret with the answerer starts with a zero byte, which an
 # implementation that drops leading zeros gets wrong one time in 256.
@@ -93,7 +98,7 @@ while agree(private(f"asker ephemeral {tries}"), point(answerer))[0] != 0:
     tries += 1
 asker_once, answerer_once = private(f"asker ephemeral {tries}"), private("answerer ephemeral")
 
-noise = Noise(b"Noise_IK_P256_AESGCM_SHA256", b"LAN.Lib session 1")
+noise = Noise(b"Noise_IK_P384_AESGCM_SHA512", b"LAN.Lib session 1\0" + answerer_key)
 noise.mix_hash(point(answerer))
 noise.mix_hash(point(asker_once))
 noise.mix_key(agree(asker_once, point(answerer)))
@@ -105,7 +110,7 @@ noise.mix_hash(point(answerer_once))
 noise.mix_key(agree(answerer_once, point(asker_once)))
 noise.mix_key(agree(answerer_once, point(asker)))
 answer = b"\2\1" + point(answerer_once) + noise.seal(b"")
-from_asker, from_answerer = noise.hkdf(b"")
+from_asker, from_answerer = (key[:32] for key in noise.hkdf(b""))
 
 
 def message(sender, number, text):
@@ -119,7 +124,7 @@ def machine(agreement, signing, public, nonce, once):
     return {
         "agreementPrivate": scalar(agreement).hex(),
         "signingPrivate": scalar(signing).hex(),
-        "key": "p256." + base64.urlsafe_b64encode(public).rstrip(b"=").decode(),
+        "key": "p384." + base64.urlsafe_b64encode(public).rstrip(b"=").decode(),
         "pairingNonce": nonce.hex(),
         "ephemeralPrivate": scalar(once).hex(),
     }

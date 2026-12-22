@@ -147,9 +147,12 @@ public sealed class LanPairingTests : IDisposable
         atClient.Code.ShouldBe(atNode.Code);
     }
 
-    /// <summary>A key that somebody else's machine holds is not one to pair with, though it is public and easy to come by.</summary>
+    /// <summary>
+    /// A signing key that somebody else's machine holds is not one to pair with, though it is public and easy to come by.
+    /// The agreement key beside it is only vouched for: LanSessionTests has what a machine gets that shows somebody else's.
+    /// </summary>
     [Fact]
-    public void AKeyShownWithoutItsPrivateHalfIsRefused()
+    public void ASigningKeyShownWithoutItsPrivateHalfIsRefused()
     {
         var node = new LanPairingAnswerer(_node);
         new LanPairingAsker(_middle).TryShowKey(node.Commitment, out var key, out _).ShouldBeTrue();

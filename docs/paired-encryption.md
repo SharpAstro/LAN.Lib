@@ -12,18 +12,26 @@ new suite number; the bytes of suite 1 stay as they are.
 
 | | |
 |---|---|
-| Key agreement | ECDH on P-256; the secret is the shared point's X, 32 bytes, big-endian |
-| Signatures | ECDSA on P-256 with SHA-256, as `r ‖ s`, 32 bytes each |
+| Key agreement | ECDH on P-384; the secret is the shared point's X, 48 bytes, big-endian |
+| Signatures | ECDSA on P-384 with SHA-384, as `r ‖ s`, 48 bytes each |
 | Encryption | AES-256-GCM, 16 byte tag |
-| Hash | SHA-256 |
-| A public key on the wire | the uncompressed X9.62 point, `04 ‖ X ‖ Y`, 65 bytes |
+| Hash | SHA-512 in the session's handshake, SHA-384 everywhere else |
+| A public key on the wire | the uncompressed X9.62 point, `04 ‖ X ‖ Y`, 97 bytes |
 
 Reject a public key that is not a point on the curve, before using it.
 
-**A machine's key** is two public keys, 130 bytes: `agreement ‖ signing`. As text it is `p256.` and those bytes in
-base64url without padding.
+**Why P-384.** In December 2026 [Anthropic and OpenAI said](https://www.anthropic.com/news/joint-statement-cryptography)
+they had found weaknesses in some of the cryptography in use, without naming it, and an
+[NSA advisory](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) lists
+elliptic curves other than P-384 and P-521 among what to look for and move off. That rules out P-256 and Curve25519, the
+usual choices. .NET has P-384 wherever it has P-256. It is the same kind of mathematics, so it buys time and no more: what
+lasts is a post-quantum key exchange (ML-KEM) on top. That is for a later suite, since .NET 10 has it on Windows 11 and on
+Linux with OpenSSL 3.5, and not on Apple's systems, on Android or in a browser.
 
-**A signature** for `purpose` over `data` signs the SHA-256 of
+**A machine's key** is two public keys, 194 bytes: `agreement ‖ signing`. As text, in JSON too, it is `p384.` and those
+bytes in base64url without padding. **The two are one identity**: keep them together, and compare the whole.
+
+**A signature** for `purpose` over `data` signs the SHA-384 of
 
 ```
 "LAN.Lib signature 1" ‖ 00 ‖ length of purpose (4 bytes, big-endian) ‖ purpose (UTF-8) ‖ data
@@ -39,7 +47,7 @@ The answerer is the machine that is asked. `nonce` is 32 random bytes, new each 
 
 | | From | Bytes |
 |---|---|---|
-| Commitment | answerer | `11 01 ‖ SHA-256("LAN.Lib pairing 1 commitment" ‖ 00 ‖ REVEAL)` |
+| Commitment | answerer | `11 01 ‖ SHA-384("LAN.Lib pairing 1 commitment" ‖ 00 ‖ REVEAL)` |
 | Key | asker | `KEY ‖ signature`, where `KEY = 12 01 ‖ asker's key ‖ nonce` |
 | Reveal | answerer | `REVEAL ‖ signature`, where `REVEAL = 13 01 ‖ answerer's key ‖ nonce` |
 
@@ -51,30 +59,44 @@ The answerer is the machine that is asked. `nonce` is 32 random bytes, new each 
 **The code** both screens show is the first 8 bytes of
 
 ```
-SHA-256("LAN.Lib pairing 1 code" ‖ 00 ‖ commitment ‖ KEY ‖ REVEAL)
+SHA-384("LAN.Lib pairing 1 code" ‖ 00 ‖ commitment ‖ KEY ‖ REVEAL)
 ```
 
 as a big-endian number, modulo 1,000,000, in six digits with leading zeros. The signatures are not in it, because a signer can
 make as many different ones as it likes and could look for a code among them.
 
-The order is what makes six digits enough. The answerer is held to its key and nonce before it sees the asker's, and the
-asker has shown its own before it sees the answerer's. Somebody in the middle has to choose blind towards each of them.
+**The order is what makes six digits enough.** The answerer is held to its key and nonce before it sees the asker's, and the
+asker has shown its own before it sees the answerer's. Somebody in the middle has to choose blind towards each of them, and
+one try in a million gives the same code on both screens.
+
+**A try must cost a person something.** Towards the answerer, each one puts a new code on its screen. Towards the asker,
+somebody in the middle knows the asker's code first and can break off when it does not suit, which looks like a failed
+connection. So a pairing that fails is shown, and only a person starts another.
+
+**What it proves.** Each side has the signing key it shows, and vouches for the agreement key beside it. That it has the
+agreement key as well is not proven: a machine can show one that is somebody else's. Such a pair of keys opens no session
+(below).
 
 ## Session
 
 A handshake from the [Noise protocol](https://noiseprotocol.org/noise.html), then its transport messages.
 
-- Protocol name: `Noise_IK_P256_AESGCM_SHA256`. The specification defines curves 25519 and 448; P-256 with these encodings
-  is what Chromium's passkey transport uses (`Noise_NK_P256_AESGCM_SHA256` and others).
-- Prologue: `LAN.Lib session 1`, ASCII.
-- The asker is the initiator and has the answerer's agreement key from pairing.
+- Protocol name: `Noise_IK_P384_AESGCM_SHA512`. The specification defines curves 25519 and 448. P-384 goes in as P-256 does
+  in Chromium's passkey transport (`Noise_NK_P256_AESGCM_SHA256` and others): a public key is the uncompressed point, a
+  shared secret is its X.
+- The hash is 64 bytes long, so the specification cuts each derived key to its first 32.
+- Prologue: `"LAN.Lib session 1" ‖ 00 ‖ answerer's key`, all 194 bytes of the key.
+- The asker is the initiator and has the answerer's key from pairing.
 
 | | From | Bytes |
 |---|---|---|
-| Hello | asker | `01 01 ‖` the first handshake message, whose payload is the asker's signing key. 229 bytes |
-| Answer | answerer | `02 01 ‖` the second handshake message, with an empty payload. 83 bytes |
+| Hello | asker | `01 01 ‖` the first handshake message, whose payload is the asker's signing key. 325 bytes |
+| Answer | answerer | `02 01 ‖` the second handshake message, with an empty payload. 115 bytes |
 | Sealed message | either | `03 ‖ number (8 bytes, big-endian) ‖` the transport message |
 
+- **The prologue makes both ends mean the same answerer.** The handshake by itself knows it by its agreement key alone.
+  Without the signing key beside it, a machine that paired with somebody else's agreement key could pass a hello on to the
+  key's owner, and a command meant for the one would be carried out by the other.
 - The answerer puts the asker's agreement key (from the handshake) and signing key (the payload) together and looks up the
   whole. It answers only a machine it has paired with.
 - The session's id is the first 16 bytes of the handshake hash, in lower-case hex.
@@ -90,3 +112,5 @@ A handshake from the [Noise protocol](https://noiseprotocol.org/noise.html), the
 - It does not hide who talks when, or how much.
 - A hello can be recorded and sent again. It gets an answer that is useless to whoever sent it, so act on sealed messages
   only.
+- If the answerer's key is stolen, a hello recorded earlier shows who asked. The messages after it stay closed.
+- It does not withstand a quantum computer, or an attack that reaches P-384.

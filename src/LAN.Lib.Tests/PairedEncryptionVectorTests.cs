@@ -49,9 +49,9 @@ public class PairedEncryptionVectorTests
 
         // Signatures differ each time they are made, so ours are compared without them and theirs are checked.
         asker.TryShowKey(answerer.Commitment, out var shown, out _).ShouldBeTrue();
-        shown[..^64].ShouldBe(Bytes("pairing", "key")[..^64]);
+        shown[..^P384.SignatureBytes].ShouldBe(Bytes("pairing", "key")[..^P384.SignatureBytes]);
         answerer.TryReveal(Bytes("pairing", "key"), out var atAnswerer, out var reveal, out var why).ShouldBeTrue(why.ToString());
-        reveal[..^64].ShouldBe(Bytes("pairing", "reveal")[..^64]);
+        reveal[..^P384.SignatureBytes].ShouldBe(Bytes("pairing", "reveal")[..^P384.SignatureBytes]);
         asker.TryFinish(Bytes("pairing", "reveal"), out var atAsker, out why).ShouldBeTrue(why.ToString());
 
         atAnswerer.ShouldBe(new LanPairingCandidate(askerKey.Public, Text("pairing", "code")));
@@ -65,9 +65,9 @@ public class PairedEncryptionVectorTests
         using var answererKey = Device("answerer");
         using var askerOnce = OneTime("asker");
 
-        // The case this key was picked for, so that it stays one: a secret whose first byte is zero is still 32 bytes.
+        // The case this key was picked for, so that it stays one: a secret whose first byte is zero is still 48 bytes.
         var secret = askerOnce.Agree(answererKey.Public.Agreement);
-        secret.Length.ShouldBe(32);
+        secret.Length.ShouldBe(48);
         secret[0].ShouldBe((byte)0);
 
         using var ask = new LanSessionAsk(askerKey, answererKey.Public, askerOnce);
@@ -101,14 +101,14 @@ public class PairedEncryptionVectorTests
             ECDsa.Create(Private(key.Signing, Bytes(side, "signingPrivate"))));
     }
 
-    private P256AgreementKey OneTime(string side)
+    private P384AgreementKey OneTime(string side)
     {
         // Its public half is in the hello or the answer, after their two bytes of header.
-        var publicKey = Bytes("session", side == "asker" ? "hello" : "answer").AsSpan(2, P256.PublicKeyBytes);
-        return new P256AgreementKey(ECDiffieHellman.Create(Private(publicKey, Bytes(side, "ephemeralPrivate"))));
+        var publicKey = Bytes("session", side == "asker" ? "hello" : "answer").AsSpan(2, P384.PublicKeyBytes);
+        return new P384AgreementKey(ECDiffieHellman.Create(Private(publicKey, Bytes(side, "ephemeralPrivate"))));
     }
 
-    private static ECParameters Private(ReadOnlySpan<byte> publicKey, byte[] secret) => P256.Import(publicKey) with { D = secret };
+    private static ECParameters Private(ReadOnlySpan<byte> publicKey, byte[] secret) => P384.Import(publicKey) with { D = secret };
 
     private string Text(string part, string name) => _vectors.GetProperty(part).GetProperty(name).GetString()!;
 
