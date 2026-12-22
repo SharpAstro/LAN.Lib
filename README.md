@@ -5,7 +5,8 @@ self-expiring peer table, over a single shared broadcast domain, filtered by ser
 `TimeProvider`-driven (so beacon cadence and expiry are deterministic in tests), AOT/trim
 friendly, with a one-line DI extension for the .NET generic host. Beside it, the two halves of
 **asking a peer's person for something**: the invite handshake's answering side, and the grants an
-accepted invite leaves behind; and **who an address is**, by its forward-confirmed host name.
+accepted invite leaves behind; **pairing**, after which two machines encrypt what they say to each
+other; and **who an address is**, by its forward-confirmed host name.
 
 Extracted and generalised from the LAN play in the `chess` project.
 
@@ -61,7 +62,7 @@ machine), and the rules around it are what is shared.
   its SHA-256, `TryVerify` checks a presented token in constant time, and `RevokeAsync` ends it. A
   write the store refuses did not happen, and writes are one at a time so none is lost. Over plain
   HTTP a token can be read off the wire: this stops "anyone who can reach the port", not a hostile
-  network, which is TLS's job. `LanGrantFile` is a store in one JSON file (written whole and moved
+  network, which is what a grant to a key is for ([below](#pairing-and-encrypted-sessions)). `LanGrantFile` is a store in one JSON file (written whole and moved
   over), for an app with no storage of its own to put grants in.
 - **`LanAsk`** (2.4) is the asking side, the client half of a grant: `RunAsync` offers, reads the
   ticket every `interval` while it is pending, and keeps the token the first time it reads accepted,
@@ -115,6 +116,71 @@ PhysicalAddress? mac = await lookup.PhysicalAddressOfAsync(IPAddress.Parse("192.
 if (mac is not null) Console.WriteLine($"that is the mount whose radio is {mac}");
 ```
 
+## Pairing and encrypted sessions
+
+Two machines a person has introduced to each other need no certificates. Each makes a key once, pairing swaps the public
+halves, and from then on everything between them is encrypted and proven, whatever carries it: an HTTP body, a WebSocket,
+a row in a relay's database. As with invites, **nothing here sends anything**: every method takes bytes or gives them.
+
+**1. A key per machine**, made once and kept in the application's credential store. The exported text is the secret itself.
+
+```csharp
+LanDeviceKey own = store.Get("device-key") is { } text
+    ? LanDeviceKey.TryImport(text, out var kept) ? kept : throw new InvalidDataException("This machine's key cannot be read")
+    : LanDeviceKey.Create();              // then store.Set("device-key", own.Export())
+```
+
+Do not make a new key when the old one will not read: to every paired machine, a new key is a stranger.
+
+**2. Pairing**, three messages and a person. Both screens show six digits, and **the pairing is good only if a person says
+they are the same**. Different digits mean somebody is between the two machines.
+
+```csharp
+// The node, asked for access            // The client, asking
+var node = new LanPairingAnswerer(own);  var client = new LanPairingAsker(own);
+//   node.Commitment  ------------------->
+                                         client.TryShowKey(commitment, out var key, out var why);
+//   <------------------------------------  key
+node.TryReveal(key, out var asker, out var reveal, out var why);
+//   reveal  ---------------------------->
+                                         client.TryFinish(reveal, out var found, out why);
+// show asker.Code                       // show found.Code
+await grants.GrantAsync("Laptop", asker.Peer, ct);
+                                         // keep found.Peer.ToString() beside the node's address
+```
+
+Let one ask wait at a time (`LanInvites<T>`, the answerer in its payload), and show the code each time: somebody in the
+middle gets one chance in a million per try, and each try has to put a new code on the node's screen.
+
+**3. A session** each time they talk. Its keys are fresh and kept nowhere, so a machine's key stolen later opens nothing
+recorded earlier.
+
+```csharp
+// The client
+using var ask = new LanSessionAsk(own, nodeKey);
+byte[] answer = await SendAsync(ask.Hello);
+if (!ask.TryOpen(answer, out var session, out var why)) { /* why: not that node, or changed on the way */ }
+byte[] command = session.Seal("status"u8);
+
+// The node, on a hello
+if (!LanSession.TryAnswer(own, hello, key => grants.TryFind(key, out _), out var session, out var answer, out var why)) { /* say nothing back */ }
+
+// The node, on every message (find the session by its Id)
+if (!grants.TryFind(session.Peer, out var grant)) { session.Dispose(); /* revoked since */ }
+else if (!session.TryOpen(command, out var message, out var why)) { /* altered, repeated or early: why says which */ }
+```
+
+- **Act on a message, never on a hello.** A recorded hello can be sent again, and all it gets is an answer its sender
+  cannot use. Bound how many sessions are kept.
+- **Messages open in the order they were sealed**, so send them one after another. A refused one leaves the session as it was.
+- **A session does not say when.** A relay can hold a message back and deliver it later. Put a time in it where that matters.
+- **`own.Sign(purpose, data)`** makes a statement that stands outside any session, such as the approval of one action, for
+  `peerKey.Verify(...)`. Put the target, a time and a number used once in the data.
+- A relay still sees who talks when, and how much.
+
+The bytes are written down in [docs/paired-encryption.md](https://github.com/SharpAstro/LAN.Lib/blob/main/docs/paired-encryption.md),
+with test vectors for another implementation. .NET has no AES-GCM in a browser, so a web client needs one.
+
 ## Usage
 
 ```csharp
@@ -152,7 +218,7 @@ service that runs them for the host's lifetime (sending a polite *bye* on shutdo
 `ILanTransport` and a `FakeTimeProvider`, then `Advance` the clock to drive beacon cadence and
 expiry deterministically. `LanInvites<T>`, `LanGrants` and `LanHostNames` need neither: a
 `FakeTimeProvider` and, for grants, an in-memory `ILanGrantStore`, for names an `IHostNameResolver`
-answering from tables; `LanNeighbours` takes an `ILanNeighbourTable` and an `ILanLinks` the same way,
+answering from tables; pairing and sessions take bytes and give bytes; `LanNeighbours` takes an `ILanNeighbourTable` and an `ILanLinks` the same way,
 and the Windows and Linux tables parse text or rows that a test builds by hand. A test that needs the
 machine's own table is skipped unless `LANLIB_LIVE_NEIGHBOURS=1`. See `src/LAN.Lib.Tests`.
 

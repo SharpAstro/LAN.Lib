@@ -24,6 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../docs/paired-encryption.vectors.json" Link="paired-encryption.vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 

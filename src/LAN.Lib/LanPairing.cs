@@ -1,0 +1,214 @@
+using System;
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Cryptography;
+
+namespace LAN.Lib;
+
+/// <summary>
+/// The machine at the other end of a pairing, <b>not trusted yet</b>: <see cref="Peer"/> is who it says it is, and
+/// <see cref="Code"/> is what both screens must show before a person says so. Only then keep the key: the answering side
+/// with <see cref="LanGrants.GrantAsync(string, LanPeerKey, System.Threading.CancellationToken)"/>, the asking side beside
+/// the peer's address.
+/// </summary>
+/// <param name="Code">Six digits. Different codes mean somebody is between the two machines: decline.</param>
+public sealed record LanPairingCandidate(LanPeerKey Peer, string Code);
+
+/// <summary>The messages a pairing is made of; docs/paired-encryption.md has them byte by byte.</summary>
+internal static class LanPairing
+{
+    public const byte CommitmentType = 0x11;
+    public const byte KeyType = 0x12;
+    public const byte RevealType = 0x13;
+    public const byte Suite = 1;
+    public const int NonceBytes = 32;
+
+    public const int HeaderBytes = 2;
+    public const int CommitmentBytes = HeaderBytes + SHA256.HashSizeInBytes;
+
+    /// <summary>A key message's or a reveal's signed part: the header, the keys and the nonce.</summary>
+    public const int BodyBytes = HeaderBytes + LanPeerKey.Bytes + NonceBytes;
+    public const int KeyMessageBytes = BodyBytes + P256.SignatureBytes;
+
+    public const string AskerPurpose = LanPeerKey.OwnPurposes + "pairing 1 asker";
+    public const string AnswererPurpose = LanPeerKey.OwnPurposes + "pairing 1 answerer";
+
+    public static byte[] Body(byte type, LanPeerKey key, ReadOnlySpan<byte> nonce) => [type, Suite, .. key.AsSpan(), .. nonce];
+
+    /// <summary>What the answering side says first: a hash that holds it to the reveal it will make, and gives none of it away.</summary>
+    public static byte[] Commitment(ReadOnlySpan<byte> reveal) =>
+        [CommitmentType, Suite, .. SHA256.HashData([.. "LAN.Lib pairing 1 commitment\0"u8, .. reveal])];
+
+    /// <summary>
+    /// The code both ends work out from everything said. The signatures are left out on purpose: whoever signs can make
+    /// any number of signatures for the same message, and could try them until the code came out right.
+    /// </summary>
+    public static string Code(ReadOnlySpan<byte> commitment, ReadOnlySpan<byte> askerBody, ReadOnlySpan<byte> reveal)
+    {
+        var hash = SHA256.HashData([.. "LAN.Lib pairing 1 code\0"u8, .. commitment, .. askerBody, .. reveal]);
+        return (BinaryPrimitives.ReadUInt64BigEndian(hash) % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>What is wrong with the message's first two bytes and its length, if anything.</summary>
+    public static LanRefusal CheckHeader(ReadOnlySpan<byte> message, byte type, int length) =>
+        message.Length < HeaderBytes || message[0] != type ? LanRefusal.Malformed
+        : message[1] != Suite ? LanRefusal.UnknownSuite
+        : message.Length != length ? LanRefusal.Malformed
+        : LanRefusal.None;
+}
+
+/// <summary>
+/// The side of a pairing that is asked, a node say. It speaks first, with <see cref="Commitment"/>, and shows its key only
+/// once it has the asker's.
+/// <para><b>Why a commitment.</b> Six digits are few enough to search. Somebody in the middle who saw one side's key before
+/// choosing its own could try a million until both screens agreed. Held to its hash, this side cannot choose late, and the
+/// asker has shown its key before this side's is known, so neither end leaves anything to search: one try, one chance in a
+/// million, and <b>each try puts a code on this machine's screen</b>.</para>
+/// <para><b>One use.</b> A second key for the same commitment is refused, since by then this side's half is known. Ask one at
+/// a time (<see cref="LanInvites{T}"/>), so an ask nobody finishes costs a waiting slot and not memory without end.</para>
+/// </summary>
+public sealed class LanPairingAnswerer
+{
+    private readonly object _gate = new object();
+    private readonly LanDeviceKey _own;
+    private readonly byte[] _reveal;
+    private readonly byte[] _commitment;
+    private bool _used;
+
+    /// <param name="own">This machine's key, which the asker will keep.</param>
+    public LanPairingAnswerer(LanDeviceKey own)
+        : this(own, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
+    {
+    }
+
+    internal LanPairingAnswerer(LanDeviceKey own, ReadOnlySpan<byte> nonce)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        _own = own;
+        _reveal = LanPairing.Body(LanPairing.RevealType, own.Public, nonce);
+        _commitment = LanPairing.Commitment(_reveal);
+    }
+
+    /// <summary>The first message, for the asker.</summary>
+    public byte[] Commitment => [.. _commitment];
+
+    /// <summary>
+    /// Takes the asker's key: true with the <paramref name="reveal"/> to send back and the <paramref name="candidate"/> to
+    /// put before a person, code and all.
+    /// </summary>
+    public bool TryReveal(
+        ReadOnlySpan<byte> askerKey,
+        [NotNullWhen(true)] out LanPairingCandidate? candidate,
+        [NotNullWhen(true)] out byte[]? reveal,
+        out LanRefusal why)
+    {
+        candidate = null;
+        reveal = null;
+        why = LanPairing.CheckHeader(askerKey, LanPairing.KeyType, LanPairing.KeyMessageBytes);
+        if (why != LanRefusal.None)
+        {
+            return false;
+        }
+        var body = askerKey[..LanPairing.BodyBytes];
+        if (!LanPeerKey.TryRead(body.Slice(LanPairing.HeaderBytes, LanPeerKey.Bytes), out var peer))
+        {
+            why = LanRefusal.Malformed;
+            return false;
+        }
+        if (!peer.VerifyOwn(LanPairing.AskerPurpose, [.. _commitment, .. body], askerKey[LanPairing.BodyBytes..]))
+        {
+            why = LanRefusal.Altered;
+            return false;
+        }
+        lock (_gate)
+        {
+            if (_used)
+            {
+                why = LanRefusal.AlreadyUsed;
+                return false;
+            }
+            _used = true;
+        }
+        reveal = [.. _reveal, .. _own.SignOwn(LanPairing.AnswererPurpose, [.. _commitment, .. body, .. _reveal])];
+        candidate = new LanPairingCandidate(peer, LanPairing.Code(_commitment, body, _reveal));
+        return true;
+    }
+}
+
+/// <summary>
+/// The side of a pairing that asks, a client say: it answers the commitment with its key, then checks that what is revealed
+/// is what was committed to. See <see cref="LanPairingAnswerer"/> for why it goes in that order.
+/// </summary>
+public sealed class LanPairingAsker
+{
+    private readonly object _gate = new object();
+    private readonly LanDeviceKey _own;
+    private readonly byte[] _body;
+    private byte[]? _commitment;
+
+    /// <param name="own">This machine's key, which the other side will keep.</param>
+    public LanPairingAsker(LanDeviceKey own)
+        : this(own, RandomNumberGenerator.GetBytes(LanPairing.NonceBytes))
+    {
+    }
+
+    internal LanPairingAsker(LanDeviceKey own, ReadOnlySpan<byte> nonce)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        _own = own;
+        _body = LanPairing.Body(LanPairing.KeyType, own.Public, nonce);
+    }
+
+    /// <summary>Takes the other side's <paramref name="commitment"/>: true with this machine's <paramref name="key"/> to send. Once only.</summary>
+    public bool TryShowKey(ReadOnlySpan<byte> commitment, [NotNullWhen(true)] out byte[]? key, out LanRefusal why)
+    {
+        key = null;
+        why = LanPairing.CheckHeader(commitment, LanPairing.CommitmentType, LanPairing.CommitmentBytes);
+        if (why != LanRefusal.None)
+        {
+            return false;
+        }
+        lock (_gate)
+        {
+            if (_commitment is not null)
+            {
+                why = LanRefusal.AlreadyUsed;
+                return false;
+            }
+            _commitment = commitment.ToArray();
+        }
+        key = [.. _body, .. _own.SignOwn(LanPairing.AskerPurpose, [.. _commitment, .. _body])];
+        return true;
+    }
+
+    /// <summary>Takes what the other side <paramref name="reveal"/>s: true with the <paramref name="candidate"/> to put before a person.</summary>
+    public bool TryFinish(ReadOnlySpan<byte> reveal, [NotNullWhen(true)] out LanPairingCandidate? candidate, out LanRefusal why)
+    {
+        candidate = null;
+        byte[] commitment;
+        lock (_gate)
+        {
+            commitment = _commitment ?? throw new InvalidOperationException("The other side's commitment comes first");
+        }
+        why = LanPairing.CheckHeader(reveal, LanPairing.RevealType, LanPairing.KeyMessageBytes);
+        if (why != LanRefusal.None)
+        {
+            return false;
+        }
+        var body = reveal[..LanPairing.BodyBytes];
+        if (!LanPeerKey.TryRead(body.Slice(LanPairing.HeaderBytes, LanPeerKey.Bytes), out var peer))
+        {
+            why = LanRefusal.Malformed;
+            return false;
+        }
+        if (!LanPairing.Commitment(body).AsSpan().SequenceEqual(commitment)
+            || !peer.VerifyOwn(LanPairing.AnswererPurpose, [.. commitment, .. _body, .. body], reveal[LanPairing.BodyBytes..]))
+        {
+            why = LanRefusal.Altered;
+            return false;
+        }
+        candidate = new LanPairingCandidate(peer, LanPairing.Code(commitment, _body, body));
+        return true;
+    }
+}

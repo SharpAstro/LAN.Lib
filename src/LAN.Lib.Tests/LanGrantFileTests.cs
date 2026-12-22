@@ -70,4 +70,33 @@ public sealed class LanGrantFileTests : IDisposable
         grant.ShouldBe(new LanGrant("0192f0c4a1b27c3e8d9f00112233aabb", "laptop/pilot-gui",
             new DateTimeOffset(2026, 10, 19, 8, 15, 0, TimeSpan.Zero), "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"));
     }
+
+    [Fact]
+    public async Task AGrantToAKeyComesBackWithItsKey()
+    {
+        var path = Path.Combine(_folder, "grants.json");
+        using var laptop = LanDeviceKey.Create();
+        using var grants = new LanGrants(new LanGrantFile(path), new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 9, 30, 0, TimeSpan.Zero)));
+        await grants.GrantAsync("Tablet", CancellationToken.None);
+        await grants.GrantAsync("Laptop", laptop.Public, CancellationToken.None);
+
+        using var reloaded = new LanGrants(new LanGrantFile(path), new FakeTimeProvider());
+        await reloaded.LoadAsync(CancellationToken.None);
+
+        reloaded.All.ShouldBe(grants.All);
+        reloaded.TryFind(laptop.Public, out var found).ShouldBeTrue();
+        found.Label.ShouldBe("Laptop");
+    }
+
+    [Fact]
+    public async Task AKeyItCannotReadIsSaidAndNotDropped()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "grants.json");
+        File.WriteAllText(path, """[{ "id": "1", "label": "Laptop", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "", "peerKey": "x25519.AAAA" }]""");
+
+        var thrown = await Should.ThrowAsync<FormatException>(async () => await new LanGrantFile(path).LoadAsync(CancellationToken.None));
+
+        thrown.Message.ShouldContain("Laptop");
+    }
 }

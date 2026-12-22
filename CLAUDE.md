@@ -126,8 +126,24 @@ Reading these files in order builds the full picture:
 
 - **`LanGrants`**: the lasting capability an acceptance turns into: a 256-bit bearer token minted
   once and kept only as its SHA-256 (through the app's `ILanGrantStore`), `TryVerify` in constant
-  time over a lock-free array, and grant and revoke serialized by one `SemaphoreSlim` and saved BEFORE
+  time over a lock-free array (3.1: or a paired machine's key, `GrantAsync(label, key)` and `TryFind`, with an empty hash
+  no token matches), and grant and revoke serialized by one `SemaphoreSlim` and saved BEFORE
   they take effect in memory, so a refused save changes nothing and two racing writes lose nothing.
+
+- **`LanDeviceKey` / `LanPeerKey`, `LanPairingAnswerer` / `LanPairingAsker`, `LanSessionAsk` / `LanSession`** (3.1):
+  paired machines encrypt what they say to each other, transport-free like the rest. **docs/paired-encryption.md is the
+  format and a contract between versions**: a change to the bytes is a new suite number. Its vectors come from a second
+  implementation (`docs/paired-encryption.vectors.py`, Python), and `NoiseIkTests` checks the handshake against the Noise
+  project's own vector, so a failing vector means the code is wrong, not the file. What must stay as it is:
+  - **The pairing's order.** The answerer commits before it sees the asker's key, reveals ONCE per commitment, and the
+    signatures stay out of the code (a signer can make many, and would search them for a matching code). Each of those is
+    what makes six digits enough, and each has a test that forges what it stops.
+  - **`NoiseIk` is the specification**, mix for mix. `IAgreementKey` exists so the published Curve25519 vector can run
+    through it; the library itself uses P-256 only.
+  - **`Seal` counts under a lock** before it encrypts: one number used twice under AES-GCM gives the key stream away.
+  - **`TryOpen` checks the tag before it judges the number**, so only a message really sealed is called repeated or early.
+  - **`P256.IsPublicKey`** checks every key from outside, not leaving it to the platform's import.
+  - The app keeps the private key and asks `LanGrants.TryFind` on every message, since a revoke does not end a session.
 
 - **`LanHostNames`**: who an address is, by name, for a peer that cannot ask: the reverse lookup's name
   counted only when it resolves back to the same address (forward-confirmed; an IPv4 address seen

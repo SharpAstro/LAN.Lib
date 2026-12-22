@@ -9,8 +9,8 @@ namespace LAN.Lib;
 
 /// <summary>
 /// An <see cref="ILanGrantStore"/> in one JSON file: an array of <c>{ id, label, grantedAt, tokenHash }</c>, camelCase,
-/// the shape pilot's and tianwen's nodes already wrote theirs in, so either reads its existing file. Hashes only, so a
-/// copy of the file grants nothing.
+/// the shape pilot's and tianwen's nodes already wrote theirs in, so either reads its existing file. A grant to a key has
+/// <c>peerKey</c> too, and an empty <c>tokenHash</c>. Hashes and public keys only, so a copy of the file grants nothing.
 /// </summary>
 /// <remarks>
 /// A save writes the whole array to a sibling temporary file and moves it over the old one, so a reader sees the old
@@ -33,11 +33,21 @@ public sealed class LanGrantFile(string path) : ILanGrantStore
         var grants = new List<LanGrant>();
         foreach (var g in doc.RootElement.EnumerateArray())
         {
+            var label = g.GetProperty("label").GetString()!;
+            LanPeerKey? peerKey = null;
+            if (g.TryGetProperty("peerKey", out var text) && !LanPeerKey.TryParse(text.GetString(), out peerKey))
+            {
+                // Read as "no key", it would be lost at the next save.
+                throw new FormatException($"The grant to {label} in {Path} is to a key this version cannot read");
+            }
             grants.Add(new LanGrant(
                 g.GetProperty("id").GetString()!,
-                g.GetProperty("label").GetString()!,
+                label,
                 g.GetProperty("grantedAt").GetDateTimeOffset(),
-                g.GetProperty("tokenHash").GetString()!));
+                g.GetProperty("tokenHash").GetString()!)
+            {
+                PeerKey = peerKey,
+            });
         }
         return grants;
     }
@@ -61,6 +71,10 @@ public sealed class LanGrantFile(string path) : ILanGrantStore
                 writer.WriteString("label", g.Label);
                 writer.WriteString("grantedAt", g.GrantedAt);
                 writer.WriteString("tokenHash", g.TokenHash);
+                if (g.PeerKey is { } peerKey)
+                {
+                    writer.WriteString("peerKey", peerKey.ToString());
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
