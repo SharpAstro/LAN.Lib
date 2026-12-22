@@ -137,4 +137,53 @@ public class LanGrantsTests
             grants.TryVerify(each.Token, out _).ShouldBeTrue();
         }
     }
+
+    [Fact]
+    public async Task AGrantToAKeyIsFoundByThatKeyAndByNoToken()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new MemoryStore();
+        using var grants = new LanGrants(store, new FakeTimeProvider());
+        using var laptop = LanDeviceKey.Create();
+        using var stranger = LanDeviceKey.Create();
+        var token = await grants.GrantAsync("Tablet", ct);
+
+        var given = await grants.GrantAsync("Laptop", laptop.Public, ct);
+
+        grants.TryFind(laptop.Public, out var found).ShouldBeTrue();
+        found.ShouldBe(given);
+        found.Label.ShouldBe("Laptop");
+        store.Saved.ShouldBe([token.Grant, given]);
+        grants.TryFind(stranger.Public, out _).ShouldBeFalse();
+        grants.TryVerify("", out _).ShouldBeFalse("its empty hash is no token's");
+        grants.TryVerify(laptop.Public.ToString(), out _).ShouldBeFalse("a public key is not a password");
+        grants.TryVerify(token.Token, out _).ShouldBeTrue("a token goes on working beside it");
+    }
+
+    [Fact]
+    public async Task ARevokedKeyIsFoundNoLonger()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var grants = new LanGrants(new MemoryStore(), new FakeTimeProvider());
+        using var laptop = LanDeviceKey.Create();
+        var given = await grants.GrantAsync("Laptop", laptop.Public, ct);
+
+        (await grants.RevokeAsync(given.Id, ct)).ShouldBeTrue();
+
+        grants.TryFind(laptop.Public, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task PairingAMachineAgainReplacesItsGrant()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var grants = new LanGrants(new MemoryStore(), new FakeTimeProvider());
+        using var laptop = LanDeviceKey.Create();
+        var token = await grants.GrantAsync("Tablet", ct);
+        await grants.GrantAsync("Laptop", laptop.Public, ct);
+
+        var again = await grants.GrantAsync("Laptop, renamed", laptop.Public, ct);
+
+        grants.All.ShouldBe([token.Grant, again], "revoking the one a person sees must leave no other");
+    }
 }

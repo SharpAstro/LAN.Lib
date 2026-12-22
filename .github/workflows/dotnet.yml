@@ -93,6 +93,21 @@ env:
   # network); with it off nothing is ever sent. No DI registration (LanNeighbours is built directly, like LanHostNames).
   # The package now compiles with AllowUnsafeBlocks for the LibraryImport stubs; no DllImport, no reflection.
   # No change to the grammar, the magic, the port or beacon cadence.
+  # 3.1: additive, and NO wire or behaviour change to anything there was. Paired machines encrypt what they say to each
+  # other (#18), over the LAN or a relay, with no certificates. Until now a grant was a bearer token, which plain HTTP
+  # shows to whoever can listen.
+  # NEW LanDeviceKey (this machine's private keys: Create, Export and TryImport as text for a credential store, Sign) and
+  # LanPeerKey (another machine's public ones: text both ways, Verify). NEW LanPairingAnswerer and LanPairingAsker: three
+  # messages that swap the keys and give both screens the same six digits for a person to compare, with a commitment so
+  # that nobody in the middle can search for keys that match. NEW LanSessionAsk and LanSession: the Noise protocol's IK
+  # handshake on P-256, AES-256-GCM and SHA-256, fresh keys per session, then Seal and TryOpen, which refuses an altered,
+  # repeated or early message and says which (LanRefusal). NEW LanGrants.GrantAsync(label, key) and TryFind(key), beside
+  # the tokens, which work as they did; LanGrant.PeerKey, and "peerKey" in LanGrantFile's JSON.
+  # The formats are written down in docs/paired-encryption.md with test vectors, and are a contract from here on.
+  # GOING BACK to 3.0 with grants to keys in the file: 3.0 reads the file, honours only the tokens, and drops the keys the
+  # next time it saves, so those machines must pair again.
+  # NOT included: nothing is sent (the app carries the bytes), where the private key is kept (the app's credential store),
+  # when a message was sent (put a time in it), and a browser client (.NET has no AES-GCM there).
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release

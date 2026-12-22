@@ -1,0 +1,60 @@
+{
+  "asker": {
+    "agreementPrivate": "ef0b7c4bedcd4d3180a41cb914ac8123bbaf14ed0dd9283d796f653f58921035",
+    "signingPrivate": "f0572c88e78286245bbcc46382d8231dd3570528ae42c2f74b9ea7e1d249c784",
+    "key": "p256.BH_rEZizvpmUpPJ2DTlRQyI2AG19aqZovoRSp3am9b0W1W7ub3YEeB-QAkmavRnBlaUJAW-4-li47tYaVxP6J94EZ12HxZfO_5NaZdjI4B8J-FsYcRyOUfRpRJnuZCmaSTwXuJ3_UXM9IMpyfzCDk1FIDK-5QzZ9K33BeXDewXVCmg",
+    "pairingNonce": "780e687e50c5b2772cc60b6dc76ac2c1fcb9e7a5fc4e594a178041caf729d12d",
+    "ephemeralPrivate": "6dd98862e360b5f6c2bb435c752daad8b6c331c8f3fa4b907ef84592dc5b840f"
+  },
+  "answerer": {
+    "agreementPrivate": "ea61e57f981b1ec5563131888c8d5ca47ba0adbc33728cd29e83d77a54dba55d",
+    "signingPrivate": "d30e97898925a97ad953c727b408bcf975e9c66791cbfca2d47fb5c313c40a24",
+    "key": "p256.BHY4pbCnB-vtiTHl5YMfDh7TJAtpArcGMH9Fd1j0Vuiz45zX5gMOPRJTO8-gVoSNF-kmlX-O9Y4GhTUdNBRVluQEdGLBeX4PLZknySBzIT_0s_uO4D1ajXspGhL2iErqNyC1WfPesWONmJgVDKsvZ7h0KIt2QgDCxjkCZAiNC5CjsQ",
+    "pairingNonce": "6705e7f26bc8e281d69bf0f29f59e9ff4a0c63d14479c6282faa1447e880d815",
+    "ephemeralPrivate": "f007b471e90bba1827e3c6394d388d62f23aba5480883470445ca10254086c5e"
+  },
+  "signature": {
+    "by": "asker",
+    "purpose": "approve one action",
+    "data": "666c69676874206c616e642050494c3737342c206e756d6265722031",
+    "signature": "1e2be728a237450598c31c337c719845e3c39a36dc513c4180240232949833d4099b7a488c62a0842a0512b14e3f09283826f32e2e71bef3ae0e39ae94303025"
+  },
+  "pairing": {
+    "commitment": "1101139ab3888378673ef76446fd543fae7c29a19917043aaabb7e950e57617a006a",
+    "key": "1201047feb1198b3be9994a4f2760d3951432236006d7d6aa668be8452a776a6f5bd16d56eee6f7604781f9002499abd19c195a509016fb8fa58b8eed61a5713fa27de04675d87c597ceff935a65d8c8e01f09f85b18711c8e51f4694499ee64299a493c17b89dff51733d20ca727f30839351480cafb943367d2b7dc17970dec175429a780e687e50c5b2772cc60b6dc76ac2c1fcb9e7a5fc4e594a178041caf729d12d68c8101cd6af2d3a7116819fbbd38d59af8d4771f4ba4d1d69ef26f396f20df07bab31ca9e291bd843b9fb39eee564a403159e92f94d062f86c0bf5019645aec",
+    "reveal": "1301047638a5b0a707ebed8931e5e5831f0e1ed3240b6902b706307f457758f456e8b3e39cd7e6030e3d12533bcfa056848d17e926957f8ef58e0685351d34145596e4047462c1797e0f2d9927c92073213ff4b3fb8ee03d5a8d7b291a12f6884aea3720b559f3deb1638d9898150cab2f67b874288b764200c2c6390264088d0b90a3b16705e7f26bc8e281d69bf0f29f59e9ff4a0c63d14479c6282faa1447e880d8154a0314227c34bfd9f8e0de02a88d7d7b252ebf122652503675e18e590c11074cb1d209993f28355c5c1de1a4904ffde70c6267f59135e691e1bd48bd4c1d2f6a",
+    "code": "731355"
+  },
+  "session": {
+    "hello": "0101047f5c283e356028479075fd075003185d9693266fe32be0d8339c3fbf1da96805d2beea70347313be2c4a5fa8d2e76b36d541fc93362978019bcb774cb19ff028580b04da73caf434a1b47de2cf4183f7b68ff6efdde92f7f9a23f64a2b21e658c9fc79811a66b5ea1a9b8a7337a29c2f974eab85acc6a34939f9a902b223ab2ca92caa618856dc6485fc4dc6ccb6e005ef834f5399b423bd8ddfb06783e0094baeca3eca5daa69a10b7f7df2e48612d72d9816f17722dcfce7c0f61c3a2b3b2fe970ba3aac08ed56f1b1f694adac67f3bae5022aa454e7ed30044787bb8d9054d2fa",
+    "answer": "020104f8b4c5a4e890bccee75284d4ffce1290805dc22ba5519c33d93cd238475ca604f21fc8a4bce23a5aaf6fc5d7cf0aaa2bf4bd101854a052e37c010c252b7d9893d5b4e10c70393296dc5bb43d1ee083f2",
+    "id": "19a5aae5d79612bd701b5fee1301af97",
+    "messages": [
+      {
+        "from": "asker",
+        "text": "What is flying?",
+        "sealed": "03000000000000000056c39935dca62250696a39b44d51362367bd6c6c076331ed4c8c21fa3754ca"
+      },
+      {
+        "from": "answerer",
+        "text": "Nothing is.",
+        "sealed": "03000000000000000085d0a7ea73e78e6d3740f9e5afaf05aa150ad6c5a4bb1d318eea74"
+      },
+      {
+        "from": "asker",
+        "text": "",
+        "sealed": "03000000000000000144a8a183b6820263e0b3e05ab7a30f88"
+      },
+      {
+        "from": "asker",
+        "text": "Caf\u00e9, then.",
+        "sealed": "030000000000000002e5d52526ebeeb2fa30068171e915b3f25144e8ec6c9cfe0f94508725"
+      },
+      {
+        "from": "answerer",
+        "text": "Until tomorrow.",
+        "sealed": "030000000000000001173fd0953ba6c0ecfa7ec542e4574c83a3e83f5adea985277d4d5f0ea8ef86"
+      }
+    ]
+  }
+}

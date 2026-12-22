@@ -18,7 +18,7 @@
          published as LAN.Lib, deprecated on nuget.org in favour of this id; the move is why
          3.0 is a major release. The assembly, the csproj and the namespace keep their names. -->
     <PackageId>SharpAstro.LAN</PackageId>
-    <Description>Zero-dependency LAN peer discovery: a symmetric UDP announce beacon + self-expiring peer table over a shared broadcast domain, filtered by service name, with a stable-node-id concept and an extensible property bag. TimeProvider-driven (deterministic in tests), AOT/trim friendly, with a DI extension for the .NET generic host.</Description>
+    <Description>Zero-dependency LAN peer discovery: a symmetric UDP announce beacon + self-expiring peer table over a shared broadcast domain, filtered by service name, with a stable-node-id concept and an extensible property bag. TimeProvider-driven (deterministic in tests), AOT/trim friendly, with a DI extension for the .NET generic host. Beside it, asking a peer for access: invites, grants, pairing by a six digit code, and encrypted sessions between paired machines over any transport.</Description>
     <PackageTags>LAN;Discovery;UDP;Broadcast;Beacon;Peer;Networking;ServiceDiscovery</PackageTags>
     <Authors>Sebastian Godelet</Authors>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
