@@ -74,7 +74,8 @@ waiting and start over with the other until the two codes match, and each time t
 Every implementation therefore keeps to three rules:
 
 - **A machine gives out five codes in a row at most, and then one a minute**, whether it asks or is asked, and whoever the
-  other side says it is. The asker gives one out with its key message, the answerer with its reveal.
+  other side says it is. The asker gives one out with its key message, the answerer with its reveal. It is the machine's
+  count: a program that starts anew for each pairing keeps it in a file, or it has none.
 - **It has one pairing open at a time, and ends it after five minutes** unless a person has said that the codes are the same.
 - **A pairing that fails is shown, and only a person starts another.**
 

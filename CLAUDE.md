@@ -144,7 +144,10 @@ Reading these files in order builds the full picture:
   - **`LanPairingLimit` counts the codes a machine gives out, on both sides of a pairing.** The order alone leaves somebody
     in the middle free to keep one side waiting and start over with the other, 432 times a second in pilot's second review
     of #19. No order of messages stops that. It takes a code at the last moment before one is known outside, so a refused
-    message takes none, and it counts per machine and not per asker, since a new key costs nothing.
+    message takes none, and it counts per machine and not per asker, since a new key costs nothing. With a file (3.2) the
+    count outlasts the program, for a command such as `pilot connect` that runs once per pairing. The file is read and
+    written while held open alone, never moved into place, or two programs would both take the last code; and one that
+    cannot be written throws, since going on without it would be no limit, and nobody would know.
   - **The session's prologue holds the answerer's whole key.** Pairing proves the signing half and only vouches for the
     agreement half, and the handshake knows the answerer by the agreement half alone. With one half, a machine that paired
     with somebody else's agreement key could pass a hello on to its owner, who would carry out the command (pilot's review
