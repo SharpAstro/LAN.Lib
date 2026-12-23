@@ -39,7 +39,8 @@ dotnet test src/LAN.Lib.Tests -c Release --no-build
   its consumers pin that PR's preview package or wait for the release, and move the pin to the release before they land.
 - Label a LAN.Lib PR `preview` and CI publishes its package to nuget.org as `<Major.Minor>.<run><attempt>-pr<N>` (a branch
   of this repo only, never a fork). Each push to the PR publishes a new version; the PR's newest "Preview package published"
-  comment names it, and a consumer pins exactly that. Expect NU1102 for a few minutes until nuget.org serves it.
+  comment names it, and a consumer pins exactly that. Expect NU1102 for a few minutes until nuget.org serves it. NuGet
+  can go on using its saved list of versions after that, so restore with `dotnet restore --no-http-cache`.
 - nuget.org keeps every prerelease for good, so label a PR only when a consumer needs it.
 
 ## Compatibility and release
