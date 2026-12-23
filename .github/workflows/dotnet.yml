@@ -296,7 +296,7 @@ jobs:
             echo "- \`$(basename "$f" ".${VERSION}.nupkg")\` \`$VERSION\`"
           done
           echo
-          echo "Pin exactly this version in a consumer, and move the pin to the release before the consumer lands. nuget.org takes a few minutes to serve a new package; a restore answers NU1102 until it does."
+          echo "Pin exactly this version in a consumer, and move the pin to the release before the consumer lands. nuget.org takes a few minutes to serve a new package, and a restore answers NU1102 until it does. If it still does after that, use \`dotnet restore --no-http-cache\`."
           echo
           echo "Built from ${HEAD_SHA:0:7} by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
         } > "$OUT"
