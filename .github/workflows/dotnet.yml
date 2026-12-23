@@ -117,6 +117,15 @@ env:
   # NOT included: nothing is sent (the app carries the bytes), where the private key is kept (the app's credential store),
   # when a message was sent (put a time in it), a browser client (.NET has no AES-GCM there), and a post-quantum key
   # exchange (ML-KEM), which would be a second suite: .NET 10 has it only on Windows 11 and on Linux with OpenSSL 3.5.
+  # 3.2: additive, and NO wire or behaviour change to anything there was.
+  # NEW LanPairingLimit(timeProvider, file): the limit on pairing codes, counted in a file. The one in memory starts over
+  # with each run, so a command that runs once per pairing had no limit at all, and pilot kept a copy of the rule to have
+  # one. With a file the count goes on where the last run stopped, and is one for all the programs given that file, also
+  # when they ask at the same moment. The file holds one number (unix milliseconds), as pilot's pairing-codes.txt does,
+  # so that file is read as it stands.
+  # With a file, TryReveal and TryShowKey THROW when it cannot be written (IOException, UnauthorizedAccessException), and
+  # give out no code: catch it where a grant that cannot be saved is caught. Without one they never do, as before.
+  # NOT included: a store other than a file.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release

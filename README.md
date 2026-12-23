@@ -162,7 +162,9 @@ between it refuses with `LanRefusal.TooOften`. The rest is up to the application
   say yes too.
 - **Show the code where nobody in between can change it**: on the machine's own screen, over SSH, or on a machine that is
   paired already. A page over plain HTTP will not do.
-- **Keep one limit for as long as it runs.** A new one has seen nothing.
+- **Keep one limit for as long as it runs.** A new one has seen nothing. For a command that runs once per pairing, or for
+  several programs on one machine, give it a file, and they share one count: `new LanPairingLimit(TimeProvider.System, path)`.
+  If that file cannot be written, no code is given out, and `TryShowKey` and `TryReveal` throw what the file system said.
 - **Have one pairing open at a time**, so that one code is on the screen (on the node with `LanInvites<T>`, the answerer in
   its payload).
 - **End it after five minutes** if no person has said by then that the codes are the same, on both machines. For as long as
