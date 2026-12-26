@@ -139,6 +139,21 @@ A handshake from the [Noise protocol](https://noiseprotocol.org/noise.html), the
   not move the count.
 - After 64 GiB in one direction, start another session.
 
+## Over a connection
+
+A connection that carries bytes in order, such as TCP, takes a session as frames: `length (4 bytes, big-endian) ‖` that many
+bytes (`LanSessionStream`).
+
+- The asker sends its hello as the first frame, the answerer its answer, and from then on each frame is one sealed message
+  with at most 65,536 bytes in it.
+- The first byte of such a connection is always 0, and no HTTP request starts with that. So one port can take both.
+- A machine that cannot open a hello, as it was made for another key, answers with an empty frame and ends the connection. A
+  connection that ends without an answer says nothing about keys: a port forward takes one for a program that is not running.
+- Each side has 10 seconds for its half of the start.
+- Here the answerer answers whoever made a hello for it, paired or not, and looks the key up on every request that comes over
+  the connection. So the start tells nobody who is paired.
+- When a side has sealed 64 GiB, it ends the connection.
+
 ## What it does not do
 
 - It does not keep pairing open to everybody. Whoever can reach a machine can use its codes up, and nobody pairs with it while

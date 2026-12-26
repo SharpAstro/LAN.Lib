@@ -127,12 +127,13 @@ a row in a relay's database. As with invites, **nothing here sends anything**: e
 **1. A key per machine**, made once and kept in the application's credential store. The exported text is the secret itself.
 
 ```csharp
-LanDeviceKey own = store.Get("device-key") is { } text
-    ? LanDeviceKey.TryImport(text, out var kept) ? kept : throw new InvalidDataException("This machine's key cannot be read")
-    : LanDeviceKey.Create();              // then store.Set("device-key", own.Export())
+var keys = new LanDeviceKeys(dataFolder, store);          // store: your ILanKeyStore, over the credential store
+LanDeviceKey own = await keys.ReadOrMakeAsync(ct);        // for a pairing; keys.Read() is null before the first one
 ```
 
-Do not make a new key when the old one will not read: to every paired machine, a new key is a stranger.
+`LanDeviceKeys` makes it once, however many programs of the user ask at the same time, and never makes a new one when the old
+one will not read: to every paired machine, a new key is a stranger. It says so instead (`LanDeviceKeyException`), and what the
+person can do.
 
 **2. Pairing**, three messages and a person who carries two codes of six digits. The asking machine shows the first, and the
 person types it on the one that is asked. Only when it is right does that one show the second, and the person types it on the
@@ -217,6 +218,38 @@ else if (!session.TryOpen(command, out var message, out var why)) { /* altered, 
 - **`own.Sign(purpose, data)`** makes a statement that stands outside any session, such as the approval of one action, for
   `peerKey.Verify(...)`. Put the target, a time and a number used once in the data.
 - A relay still sees who talks when, and how much.
+
+**Over a connection** the two take it from there with `LanSessionStream`: a `Stream` that seals what is written and opens what is read,
+so HTTP and its WebSockets run over it unchanged.
+
+```csharp
+// The client: no request goes out before the node has proved its key
+var http = new HttpClient(new SocketsHttpHandler
+{
+    ConnectCallback = async (context, ct) =>
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(context.DnsEndPoint, ct);
+            return await LanSessionStream.AskAsync(new NetworkStream(socket, ownsSocket: true), own, nodeKey, ct);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    },
+});
+
+// The node, below HTTP (a connection middleware in Kestrel), when a connection starts with LanSessionStream.FirstByte
+if (await LanSessionStream.AnswerAsync(from, to, own, ct) is { } stream) { /* serve HTTP on it; stream.Peer says who it is */ }
+```
+
+- **An encrypted connection is not a permission.** Anybody with the node's public key gets one. Look `Peer` up in the grants on every
+  request, and treat one that is not there as a caller over plain HTTP.
+- **`LanConnectRefusedException`** says that something is at that address and is not the machine that was asked for, or does not talk
+  encrypted. Do not go on without encryption then. Any other `IOException` is of a machine that is not there.
 
 The bytes are written down in [docs/paired-encryption.md](https://github.com/SharpAstro/LAN.Lib/blob/main/docs/paired-encryption.md),
 with test vectors for another implementation. .NET has no AES-GCM in a browser, so a web client needs one. The keys are on
