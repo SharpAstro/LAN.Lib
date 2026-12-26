@@ -38,8 +38,9 @@ kept their names.
   so an app can advertise extra facts — a version, a capability flag — with no wire-format bump.
 - **Foreign-datagram safe.** A magic + version prefix means a datagram that isn't ours (or is
   malformed) is ignored, never misparsed — the shared port coexists with anything else on it.
-  So is an announce with no port to connect to, and one with control characters in its ids, its
-  name or its properties: what an application prints of a peer only shows on the screen.
+  So is an announce with no port to connect to, one of more than 4096 characters, and one with control
+  characters in its ids, its name or its properties: what an application prints of a peer only shows on
+  the screen.
 
 Discovery is **UDP-only** by design: its whole job is to tell an app *which address:port* to
 open a session/control channel to (TCP, WebSocket, HTTP, …). That channel is the app's concern.

@@ -79,13 +79,17 @@ public static class LanProtocol
     /// receiver ignores it (the bag is open), so announcing it breaks nobody.</summary>
     public const string PropAddress = "addr";
 
+    /// <summary>The most characters of a datagram of ours. An announce has a few hundred: ids, names, a few properties, and
+    /// nine for each character of a name that is not written in ASCII.</summary>
+    internal const int MostCharacters = 4096;
+
     private static readonly IReadOnlyDictionary<string, string> EmptyProps =
         new Dictionary<string, string>(0);
 
     /// <summary>Encode an ANNOUNCE datagram. <paramref name="properties"/> keys must be simple
     /// identifiers (letters/digits/underscore, no spaces or <c>=</c>); values are URL-encoded and may
     /// contain anything. The control characters in a text are left out, since an announce that has one is none
-    /// (<see cref="Parse"/>).</summary>
+    /// (<see cref="Parse"/>). So is one of more than 4096 characters, which nobody hears.</summary>
     public static string EncodeAnnounce(
         string peerId, string service, int port, string name,
         IReadOnlyDictionary<string, string>? properties = null)
@@ -112,10 +116,11 @@ public static class LanProtocol
     /// isn't a well-formed message of ours (never throws). An announce is one only with a port from 1 to
     /// 65535, since where to connect to is what it says, and without control characters in its ids, its name
     /// and its properties, since applications print them. Line and paragraph separators count as such, and so
-    /// do the characters that turn the writing direction.</summary>
+    /// do the characters that turn the writing direction. A datagram of more than 4096 characters is none of ours
+    /// either: what is announced is held and drawn for as long as it is heard.</summary>
     public static LanMessage Parse(string line)
     {
-        if (string.IsNullOrWhiteSpace(line))
+        if (string.IsNullOrWhiteSpace(line) || line.Length > MostCharacters)
             return default;
 
         var text = line.Trim();
