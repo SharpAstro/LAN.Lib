@@ -84,7 +84,10 @@ can make as many different ones as it likes and could look for a code among them
   as long wherever the two codes differ.
 
 Up to version 3.2 of the library there was no reply: both sides showed the code, and a person said on each whether the two
-were the same. The messages and the code have not changed, so that still works, as long as the person looks.
+were the same. The messages and the code have not changed, so that still works, as long as the person looks **and both sides
+do it that way**. A side that has the codes typed cannot finish a pairing with one that has them compared: asking, it waits
+for a reply that the other never shows, and asked, it shows no code to compare with. So an application moves both of its ends
+together, and has them tell each other which way they pair where they may be at different versions.
 
 **The order is what makes six digits enough.** The answerer is held to its key and nonce before it sees the asker's, and the
 asker has shown its own before it sees the answerer's. Somebody in the middle has to choose blind towards each of them, and

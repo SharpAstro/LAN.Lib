@@ -193,14 +193,20 @@ public sealed class UdpLanTransport : ILanTransport
     private static byte[] ToOctets(uint value) =>
         [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
 
-    private async Task ReceiveLoopAsync(CancellationToken ct)
+    private Task ReceiveLoopAsync(CancellationToken ct) =>
+        ListenAsync(_udp.ReceiveAsync, datagram => DatagramReceived?.Invoke(datagram), ct);
+
+    /// <summary>Hands on what <paramref name="receive"/> reads, until it is cancelled or its socket is closed. The socket is a
+    /// parameter so that a test can stand in for it.</summary>
+    internal static async Task ListenAsync(
+        Func<CancellationToken, ValueTask<UdpReceiveResult>> receive, Action<DiscoveryDatagram> heard, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             UdpReceiveResult result;
             try
             {
-                result = await _udp.ReceiveAsync(ct);
+                result = await receive(ct);
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -208,7 +214,7 @@ public sealed class UdpLanTransport : ILanTransport
 
             try
             {
-                DatagramReceived?.Invoke(new DiscoveryDatagram(Encoding.UTF8.GetString(result.Buffer), result.RemoteEndPoint.Address));
+                heard(new DiscoveryDatagram(Encoding.UTF8.GetString(result.Buffer), result.RemoteEndPoint.Address));
             }
             catch
             {
