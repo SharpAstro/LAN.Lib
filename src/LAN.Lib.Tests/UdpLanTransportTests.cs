@@ -1,3 +1,7 @@
+using System;
+using System.Globalization;
+using System.Text;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Net.Sockets;
 using System.Net;
@@ -61,6 +65,41 @@ public class UdpLanTransportTests
         await using var transport = new UdpLanTransport(0); // any free port: this test is about the healthy path
         transport.ReceiveFailure.ShouldBeNull();
         transport.Degradation.ShouldBeNull();
+    }
+
+    /// <summary>A listener's exception is about the one datagram it was given, also when it is one that a closed socket throws:
+    /// what is disposed may be an application's window. This runs over loopback, so nothing leaves the machine.</summary>
+    [Fact]
+    public async Task ItGoesOnListeningWhateverAListenerThrows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int port;
+        using (var probe = new UdpClient())
+        {
+            probe.Client.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            port = probe.Client.LocalEndPoint.ShouldBeOfType<IPEndPoint>().Port;
+        }
+        await using var transport = new UdpLanTransport(port);
+        transport.ReceiveFailure.ShouldBeNull();
+        Exception[] thrown = [new InvalidOperationException(), new SocketException(), new OperationCanceledException(), new ObjectDisposedException("a window")];
+        var heard = Channel.CreateUnbounded<int>();
+        transport.DatagramReceived += datagram =>
+        {
+            var number = int.Parse(datagram.Text, CultureInfo.InvariantCulture);
+            heard.Writer.TryWrite(number);
+            if (number < thrown.Length)
+            {
+                throw thrown[number];
+            }
+        };
+
+        using var sender = new UdpClient();
+        for (var number = 0; number <= thrown.Length; number++)
+        {
+            await sender.SendAsync(Encoding.UTF8.GetBytes(number.ToString(CultureInfo.InvariantCulture)), new IPEndPoint(IPAddress.Loopback, port), ct);
+            var next = await Record.ExceptionAsync(async () => (await heard.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), ct)).ShouldBe(number));
+            next.ShouldBeNull(number == 0 ? "the first" : $"the one after a listener threw {thrown[number - 1].GetType().Name}");
+        }
     }
 
     /// <summary>A /32 is a point-to-point or VPN adapter. Its "directed broadcast" is its own address,

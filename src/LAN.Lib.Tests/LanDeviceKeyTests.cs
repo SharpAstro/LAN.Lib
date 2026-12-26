@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Text;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using LAN.Lib;
 using Shouldly;
@@ -91,6 +92,42 @@ public class LanDeviceKeyTests
         LanPeerKey.TryRead(keys.AsSpan(1), out _).ShouldBeFalse("a byte short");
         LanPeerKey.TryParse("p256." + key.Public.ToString()[5..], out _).ShouldBeFalse("another curve");
         Should.Throw<CryptographicException>(() => key.Agreement.Agree(new byte[97]));
+    }
+
+    /// <summary>An application keeps the text and looks a machine up by it, so a machine has one and no other.</summary>
+    [Fact]
+    public void AKeyIsReadFromItsOwnTextOnly()
+    {
+        using var key = LanDeviceKey.Create();
+        var text = key.Public.ToString();
+
+        LanPeerKey.TryParse(text, out var read).ShouldBeTrue();
+        read.ToString().ShouldBe(text);
+        foreach (var other in OtherSpellings(text))
+        {
+            LanPeerKey.TryParse(other, out var none).ShouldBeFalse(other);
+            none.ShouldBeNull();
+        }
+    }
+
+    /// <summary>What a lenient reader takes for the same bytes: blanks, padding, and other values of the last digit's two spare bits.</summary>
+    internal static IEnumerable<string> OtherSpellings(string text)
+    {
+        foreach (var blank in new[] { " ", "\t", "\r\n" })
+        {
+            yield return text + blank;
+            yield return blank + text;
+            yield return text.Insert("p384.".Length, blank);
+            yield return text.Insert(text.Length / 2, blank);
+        }
+        yield return text + "=";
+        const string Digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        var last = Digits.IndexOf(text[^1]);
+        (last % 4).ShouldBe(0, "194 bytes need four of the last digit's six bits");
+        for (var spare = 1; spare < 4; spare++)
+        {
+            yield return text[..^1] + Digits[last + spare];
+        }
     }
 
     /// <summary>The field's own order is the number that is a coordinate only if nobody checks: it means zero.</summary>

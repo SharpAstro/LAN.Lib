@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using LAN.Lib;
@@ -135,6 +136,93 @@ public class LanDiscoveryTests
         }
 
         discovery.Peers.Count.ShouldBe(1);
+    }
+
+    /// <summary>What there is on a network that is no announcement does nothing, and the next that is one is heard.</summary>
+    [Theory]
+    [InlineData("SALAN 1 ANNOUNCE remote-2 tianwen-server 99999 Rig")]
+    [InlineData("SALAN 1 ANNOUNCE remote-2 tianwen-server 0 Rig")]
+    [InlineData("SALAN 1 ANNOUNCE remote-2 tianwen-server 1888 Rig%0A")]
+    [InlineData("SALAN 1 ANNOUNCE remote-2 tianwen-server 1888 Rig node=%1Bc")]
+    public async Task WhatIsNoAnnounceIsPassedOver(string text)
+    {
+        var bus = new FakeLanBus();
+        var local = bus.CreateNode("192.168.1.10");
+        using var discovery = NewDiscovery(local, new FakeTimeProvider());
+        await discovery.StartAsync(TestContext.Current.CancellationToken);
+
+        Should.NotThrow(() => local.DeliverDatagram(new DiscoveryDatagram(text, IPAddress.Parse("192.168.1.20"))));
+        discovery.Peers.ShouldBeEmpty();
+
+        local.DeliverDatagram(new DiscoveryDatagram(RemoteAnnounce("remote-1", 1, "Rig"), IPAddress.Parse("192.168.1.20")));
+        discovery.Peers.ShouldHaveSingleItem().PeerId.ShouldBe("remote-1");
+    }
+
+    /// <summary>As the applications on this network announce themselves: a node with facts of its own, a server, and a game under a person's name.</summary>
+    [Theory]
+    [InlineData("pilot-node", 47731, "AB1 WORKSHOP-PC", "machine=AB1 wire=212 gui=yes")]
+    [InlineData("tianwen-server", 1888, "observatory.local", "")]
+    [InlineData("chess", 61512, "Zoë O'Neill (2)", "")]
+    public async Task WhatAnApplicationAnnouncesOthersHear(string service, int port, string name, string facts)
+    {
+        var bus = new FakeLanBus();
+        var time = new FakeTimeProvider();
+        var options = new LanDiscoveryOptions { ServiceName = service, ServicePort = port, NodeName = name, AnnounceAddress = () => IPAddress.Parse("192.168.1.20") };
+        foreach (var fact in facts.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            options.Properties[fact.Split('=')[0]] = fact.Split('=')[1];
+        }
+        using var announcer = new LanDiscovery(bus.CreateNode("192.168.1.20"), time, options, new LanIdentity("peer-1", "node-1"));
+        using var listener = NewDiscovery(bus.CreateNode("192.168.1.10"), time, announce: false);
+
+        await announcer.StartAsync(TestContext.Current.CancellationToken);
+
+        var heard = listener.PeersOf(service).ShouldHaveSingleItem();
+        heard.Name.ShouldBe(name);
+        heard.EndPoint.ShouldBe(new IPEndPoint(IPAddress.Parse("192.168.1.20"), port));
+        heard.NodeId.ShouldBe("node-1");
+        heard.MachineName.ShouldBe(Environment.MachineName);
+        foreach (var (key, value) in options.Properties)
+        {
+            heard.Properties[key].ShouldBe(value);
+        }
+    }
+
+    [Fact]
+    public async Task AFullTableKeepsWhomItHasAndTakesOthersOnceThereIsRoom()
+    {
+        var bus = new FakeLanBus();
+        var time = new FakeTimeProvider();
+        var local = bus.CreateNode("192.168.1.10");
+        using var discovery = NewDiscovery(local, time);
+        await discovery.StartAsync(TestContext.Current.CancellationToken);
+        void Hear(string text) => local.DeliverDatagram(new DiscoveryDatagram(text, IPAddress.Parse("192.168.1.20")));
+        string[] Heard() => [.. discovery.Peers.Select(p => p.PeerId)];
+
+        for (var i = 0; i < LanDiscovery.MaxPeers; i++)
+        {
+            Hear(RemoteAnnounce($"remote-{i}", 1888, "Rig"));
+        }
+        Heard().Length.ShouldBe(LanDiscovery.MaxPeers);
+        Hear(RemoteAnnounce("late", 1888, "Rig"));
+        Heard().ShouldNotContain("late");
+
+        // One of those in it moves, and is still heard.
+        Hear(RemoteAnnounce("remote-7", 1999, "Rig"));
+        discovery.Peers.Single(p => p.PeerId == "remote-7").EndPoint.Port.ShouldBe(1999);
+
+        // Another leaves, which makes room for one.
+        Hear(LanProtocol.EncodeBye("remote-8"));
+        Hear(RemoteAnnounce("late", 1888, "Rig"));
+        Hear(RemoteAnnounce("later", 1888, "Rig"));
+        Heard().Length.ShouldBe(LanDiscovery.MaxPeers);
+        Heard().ShouldContain("late");
+        Heard().ShouldNotContain("later");
+
+        // The rest are not heard any more, and lapse.
+        time.Advance(LanDiscovery.PeerTimeout + LanDiscovery.BeaconInterval);
+        Hear(RemoteAnnounce("later", 1888, "Rig"));
+        Heard().ShouldBe(["later"]);
     }
 
     [Fact]

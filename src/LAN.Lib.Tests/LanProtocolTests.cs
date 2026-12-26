@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using LAN.Lib;
 using Shouldly;
 using Xunit;
@@ -33,7 +35,9 @@ public class LanProtocolTests
     [Theory]
     [InlineData("Alice Smith")]     // spaces would split tokens without url-encoding
     [InlineData("møøse 🐴")]        // unicode
-    [InlineData("a b\tc")]          // whitespace variety
+    [InlineData("a b\u00A0c")]      // whitespace variety
+    [InlineData("👩\u200D🚀")]       // two signs joined into one
+    [InlineData("نی\u200Cما")]      // and two letters kept apart, which some names need
     public void Announce_NameWithSpecialChars_SurvivesEncoding(string name)
     {
         var msg = LanProtocol.Parse(LanProtocol.EncodeAnnounce("id", "svc", 1, name));
@@ -101,6 +105,80 @@ public class LanProtocolTests
         msg.Properties.ShouldNotBeNull();
         msg.Properties.Count.ShouldBe(0);
     }
+
+    /// <summary>What an application is given to connect to is an address and a port, so without a port there is nothing.</summary>
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("65536")]
+    [InlineData("99999")]
+    [InlineData("99999999999999999999")]
+    [InlineData("http")]
+    public void Announce_WithAPortThatIsNone_IsNoAnnounce(string port)
+    {
+        LanProtocol.Parse($"SALAN 1 ANNOUNCE id svc {port} name node=n1").Kind.ShouldBe(LanMessageKind.Unknown);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(65535)]
+    public void Announce_WithTheFirstPortOrTheLast_RoundTrips(int port)
+    {
+        var msg = LanProtocol.Parse(LanProtocol.EncodeAnnounce("id", "svc", port, "n"));
+
+        msg.Kind.ShouldBe(LanMessageKind.Announce);
+        msg.Port.ShouldBe(port);
+    }
+
+    /// <summary>Applications print what they hear: all of it only shows, and does nothing to the screen it is shown on.</summary>
+    [Fact]
+    public void Announce_WithAControlCharacterAnywhere_IsNoAnnounce()
+    {
+        foreach (var c in ControlCharacters)
+        {
+            var encoded = Uri.EscapeDataString(c.ToString());
+            string[] lines =
+            [
+                $"SALAN 1 ANNOUNCE i{c}d svc 1 name node=n1", // the id is sent as it is, and so are the keys
+                $"SALAN 1 ANNOUNCE id s{encoded}vc 1 name node=n1",
+                $"SALAN 1 ANNOUNCE id svc 1 na{encoded}me node=n1",
+                $"SALAN 1 ANNOUNCE id svc 1 na{c}me node=n1",
+                $"SALAN 1 ANNOUNCE id svc 1 name node=n{encoded}1",
+                $"SALAN 1 ANNOUNCE id svc 1 name node=n1 mach=x{encoded} pid=1",
+                $"SALAN 1 ANNOUNCE id svc 1 name no{c}de=n1",
+            ];
+            for (var i = 0; i < lines.Length; i++)
+            {
+                LanProtocol.Parse(lines[i]).Kind.ShouldBe(LanMessageKind.Unknown, $"U+{(int)c:X4} in line {i}");
+            }
+        }
+        LanProtocol.Parse("SALAN 1 ANNOUNCE id svc 1 name node=n1\r\n").Kind.ShouldBe(LanMessageKind.Announce, "the end of the line is not in it");
+    }
+
+    /// <summary>A name with a tab in it must not keep its node from being seen, so it is announced without.</summary>
+    [Fact]
+    public void Announce_LeavesOutTheControlCharactersOfWhatItIsGiven()
+    {
+        foreach (var c in ControlCharacters)
+        {
+            var msg = LanProtocol.Parse(LanProtocol.EncodeAnnounce("id", $"s{c}vc", 1, $"{c}na{c}me", new Dictionary<string, string> { ["ver"] = $"4{c}.2" }));
+
+            msg.Kind.ShouldBe(LanMessageKind.Announce, $"U+{(int)c:X4}");
+            msg.Service.ShouldBe("svc");
+            msg.Name.ShouldBe("name");
+            msg.Properties.ShouldNotBeNull();
+            msg.Properties["ver"].ShouldBe("4.2");
+        }
+        LanProtocol.Parse(LanProtocol.EncodeAnnounce("id", "svc", 1, "\t")).Name.ShouldBe("", "nothing is left of it");
+    }
+
+    /// <summary>C0, DEL and C1, the line and the paragraph separator, and all that turn the writing direction (Unicode's Bidi_Control).</summary>
+    private static readonly char[] ControlCharacters =
+    [
+        .. Enumerable.Range(0x00, 0x20).Select(c => (char)c), .. Enumerable.Range(0x7F, 0x21).Select(c => (char)c),
+        '\u2028', '\u2029',
+        '\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069',
+    ];
 
     [Fact]
     public void Bye_RoundTrips_PeerId()

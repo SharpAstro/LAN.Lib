@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace LAN.Lib;
@@ -82,7 +84,8 @@ public static class LanProtocol
 
     /// <summary>Encode an ANNOUNCE datagram. <paramref name="properties"/> keys must be simple
     /// identifiers (letters/digits/underscore, no spaces or <c>=</c>); values are URL-encoded and may
-    /// contain anything.</summary>
+    /// contain anything. The control characters in a text are left out, since an announce that has one is none
+    /// (<see cref="Parse"/>).</summary>
     public static string EncodeAnnounce(
         string peerId, string service, int port, string name,
         IReadOnlyDictionary<string, string>? properties = null)
@@ -106,13 +109,17 @@ public static class LanProtocol
     public static string EncodeBye(string peerId) => $"{Magic} {Version} BYE {peerId}";
 
     /// <summary>Parse one datagram. Returns <see cref="LanMessageKind.Unknown"/> for anything that
-    /// isn't a well-formed message of ours (never throws).</summary>
+    /// isn't a well-formed message of ours (never throws). An announce is one only with a port from 1 to
+    /// 65535, since where to connect to is what it says, and without control characters in its ids, its name
+    /// and its properties, since applications print them. Line and paragraph separators count as such, and so
+    /// do the characters that turn the writing direction.</summary>
     public static LanMessage Parse(string line)
     {
         if (string.IsNullOrWhiteSpace(line))
             return default;
 
-        var t = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var text = line.Trim();
+        var t = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         // Need at least: magic, version, verb.
         if (t.Length < 3 || t[0] != Magic)
             return default;
@@ -121,9 +128,11 @@ public static class LanProtocol
         return t[2] switch
         {
             // magic, version, verb, peerId, service, port, name (= 7 tokens), then optional k=v props.
-            "ANNOUNCE" when t.Length >= 7 =>
+            "ANNOUNCE" when t.Length >= 7
+                && ushort.TryParse(t[5], NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port > 0
+                && !Uri.UnescapeDataString(text).Any(IsControl) =>
                 new LanMessage(LanMessageKind.Announce, PeerId: t[3], Service: Decode(t[4]),
-                    Port: ParseInt(t[5]), Name: Decode(t[6]), Properties: ParseProps(t, 7)),
+                    Port: port, Name: Decode(t[6]), Properties: ParseProps(t, 7)),
             "BYE" when t.Length >= 4 =>
                 new LanMessage(LanMessageKind.Bye, PeerId: t[3]),
             _ => default,
@@ -152,8 +161,19 @@ public static class LanProtocol
 
     // Empty strings would produce a zero-length token that RemoveEmptyEntries drops, shifting every
     // field after it — so an empty string is encoded as a "-" sentinel (and decoded back to empty).
-    private static string Encode(string s) => string.IsNullOrEmpty(s) ? "-" : Uri.EscapeDataString(s);
+    private static string Encode(string s)
+    {
+        var text = string.IsNullOrEmpty(s) ? "" : string.Concat(s.Where(c => !IsControl(c)));
+        return text.Length == 0 ? "-" : Uri.EscapeDataString(text);
+    }
+
     private static string Decode(string s) => s == "-" ? "" : Uri.UnescapeDataString(s);
 
-    private static int ParseInt(string s) => int.TryParse(s, out var v) ? v : 0;
+    // What does something to a screen or a log and does not show on it: C0, DEL and C1, the line and the paragraph
+    // separator, and what turns the writing direction (Unicode's Bidi_Control). Not the joiners that some scripts and
+    // signs are written with.
+    private static bool IsControl(char c) =>
+        char.IsControl(c)
+        || c is '\u2028' or '\u2029'
+            or '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 }

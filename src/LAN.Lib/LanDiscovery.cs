@@ -27,6 +27,10 @@ public sealed class LanDiscovery : IPeerTable, IDisposable
     /// <summary>A peer unheard-from for this long is dropped from the table.</summary>
     public static readonly TimeSpan PeerTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>How many peers the table holds at most, which is far more than a LAN has. Past it a new one waits
+    /// until another has lapsed or left; those in the table stay for as long as they are heard.</summary>
+    public const int MaxPeers = 1000;
+
     private readonly ILanTransport _transport;
     private readonly TimeProvider _time;
     private readonly LanDiscoveryOptions _options;
@@ -136,6 +140,9 @@ public sealed class LanDiscovery : IPeerTable, IDisposable
 
     private void AddOrRefresh(LanMessage msg, IPAddress senderAddress)
     {
+        if (!_peers.ContainsKey(msg.PeerId) && _peers.Count >= MaxPeers)
+            return; // it announces itself again in a second, and is taken once there is room
+
         var props = msg.Properties ?? new Dictionary<string, string>(0);
         // A node with a virtual adapter (WSL, Hyper-V, Docker) is also heard from that adapter's private 172.x address,
         // which nothing else on the LAN can reach: where it says it is (its default-route address) wins over where it was

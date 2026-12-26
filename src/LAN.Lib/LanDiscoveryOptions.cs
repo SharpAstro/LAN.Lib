@@ -13,7 +13,9 @@ public sealed class LanDiscoveryOptions
     public string ServiceName { get; set; } = "";
 
     /// <summary>The port our service listens on, announced in the beacon so a peer knows where to open
-    /// its session/control channel (discovery itself is UDP on <see cref="LanProtocol.DiscoveryPort"/>).</summary>
+    /// its session/control channel (discovery itself is UDP on <see cref="LanProtocol.DiscoveryPort"/>). From 1 to
+    /// 65535: an announce with any other is none, so an application that serves nothing sets <see cref="Announce"/>
+    /// to false.</summary>
     public int ServicePort { get; set; }
 
     /// <summary>The UDP port discovery itself runs on; <see cref="LanProtocol.DiscoveryPort"/> unless every node

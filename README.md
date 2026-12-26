@@ -20,8 +20,8 @@ kept their names.
 ## What it does
 
 - **Symmetric discovery.** Every node broadcasts a small ASCII announce beacon (1 s) *and*
-  listens for everyone else's, keeping a live table of peers that self-expires (5 s) when a
-  node goes quiet. Both cadences run off an injected `TimeProvider`.
+  listens for everyone else's, keeping a live table of peers (1000 at most) that self-expires
+  (5 s) when a node goes quiet. Both cadences run off an injected `TimeProvider`.
 - **One shared broadcast domain.** All apps broadcast on **one** UDP port (`38821`) with one
   magic prefix; a consumer filters to the service it cares about (`IPeerTable.PeersOf("...")`).
   `ReuseAddress` lets several apps share the port on one host — no port-per-app.
@@ -38,6 +38,8 @@ kept their names.
   so an app can advertise extra facts — a version, a capability flag — with no wire-format bump.
 - **Foreign-datagram safe.** A magic + version prefix means a datagram that isn't ours (or is
   malformed) is ignored, never misparsed — the shared port coexists with anything else on it.
+  So is an announce with no port to connect to, and one with control characters in its ids, its
+  name or its properties: what an application prints of a peer only shows on the screen.
 
 Discovery is **UDP-only** by design: its whole job is to tell an app *which address:port* to
 open a session/control channel to (TCP, WebSocket, HTTP, …). That channel is the app's concern.

@@ -197,15 +197,24 @@ public sealed class UdpLanTransport : ILanTransport
     {
         while (!ct.IsCancellationRequested)
         {
+            UdpReceiveResult result;
             try
             {
-                var result = await _udp.ReceiveAsync(ct);
-                var text = Encoding.UTF8.GetString(result.Buffer);
-                DatagramReceived?.Invoke(new DiscoveryDatagram(text, result.RemoteEndPoint.Address));
+                result = await _udp.ReceiveAsync(ct);
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
-            catch (SocketException) { /* transient — keep listening */ }
+            catch (SocketException) { continue; /* transient, keep listening */ }
+
+            try
+            {
+                DatagramReceived?.Invoke(new DiscoveryDatagram(Encoding.UTF8.GetString(result.Buffer), result.RemoteEndPoint.Address));
+            }
+            catch
+            {
+                // Whatever a listener throws is about this datagram, and the next is heard all the same: nothing would
+                // tell the application that this node no longer hears anybody.
+            }
         }
     }
 
