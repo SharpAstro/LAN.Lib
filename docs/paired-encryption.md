@@ -56,39 +56,54 @@ The answerer is the machine that is asked. `nonce` is 32 random bytes, new each 
 - The asker refuses a reveal that does not hash to the commitment.
 - The answerer reveals once per commitment.
 
-**The code** both screens show is the first 8 bytes of
+**Two codes** come of this, the same two on both sides: the code and the reply. Each is the first 8 bytes of its hash
 
 ```
-SHA-384("LAN.Lib pairing 1 code" ‖ 00 ‖ commitment ‖ KEY ‖ REVEAL)
+code:   SHA-384("LAN.Lib pairing 1 code" ‖ 00 ‖ commitment ‖ KEY ‖ REVEAL)
+reply:  SHA-384("LAN.Lib pairing 1 reply" ‖ 00 ‖ commitment ‖ KEY ‖ REVEAL)
 ```
 
-as a big-endian number, modulo 1,000,000, in six digits with leading zeros. The signatures are not in it, because a signer can
-make as many different ones as it likes and could look for a code among them.
+as a big-endian number, modulo 1,000,000, in six digits with leading zeros. The signatures are not in them, because a signer
+can make as many different ones as it likes and could look for a code among them.
+
+**A person types them, and the machines compare.**
+
+1. The asker shows the code, and a person types it on the answerer. When it is the answerer's own code too, the answerer
+   keeps the asker's key.
+2. Only then does the answerer show the reply, and the person types it on the asker. When it is the asker's own reply too, the
+   asker keeps the answerer's key.
+
+- **Each side has a code typed for itself.** A yes given on one reaches the other through whoever is in the middle, and they
+  can say yes too. The reply is the answerer's yes, carried by the person.
+- **Each side shows its own code, and never the one it waits for.** It does both where nobody in between can change anything:
+  on the machine's own screen, over SSH, or on a machine that is paired already.
+- **Each side takes three tries, and then the pairing is over.** A person needs no more, and a program on that machine could go
+  through all the million codes. What is not six digits is no try, once blanks and hyphens are left out. The comparison takes
+  as long wherever the two codes differ.
+
+Up to version 3.2 of the library there was no reply: both sides showed the code, and a person said on each whether the two
+were the same. The messages and the code have not changed, so that still works, as long as the person looks.
 
 **The order is what makes six digits enough.** The answerer is held to its key and nonce before it sees the asker's, and the
 asker has shown its own before it sees the answerer's. Somebody in the middle has to choose blind towards each of them, and
-one try in a million gives the same code on both screens.
+one time in a million both sides then have the same code.
 
-**There must be few tries.** Somebody in the middle learns each side's code before a person does. So they can keep one side
+**There must be few pairings.** Somebody in the middle learns each side's code before a person does. So they can keep one side
 waiting and start over with the other until the two codes match, and each time they break off looks like a failed connection.
 Every implementation therefore keeps to three rules:
 
 - **A machine gives out five codes in a row at most, and then one a minute**, whether it asks or is asked, and whoever the
   other side says it is. The asker gives one out with its key message, the answerer with its reveal. It is the machine's
   count: a program that starts anew for each pairing keeps it in a file, or it has none.
-- **It has one pairing open at a time, and ends it after five minutes** unless a person has said that the codes are the same.
+- **It has one pairing open at a time, and ends it after five minutes** unless the right code was typed by then.
 - **A pairing that fails is shown, and only a person starts another.**
 
 So for as long as one side waits, the other gives out ten codes at most. That is one chance in 100,000.
 
-**A person says so on each machine.** Each keeps the other's key only once a person there has said that the codes are the
-same. A yes given on one reaches the other through whoever is in the middle, and they can say yes too. For the same reason
-the code belongs where nobody in between can change it: on the machine's own screen, over SSH, or on a machine that is paired
-already.
-
 **What it proves.** Each side has the signing key it shows, and vouches for the agreement key beside it. That it has the
 agreement key as well is not proven: a machine can show one that is somebody else's. Such a pair of keys opens no session
-(below).
+(below). The codes say that both sides have seen the same messages. They are no password: the messages go in the clear, and
+whoever reads them can work both codes out.
 
 ## Session
 

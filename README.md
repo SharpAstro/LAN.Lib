@@ -132,8 +132,10 @@ LanDeviceKey own = store.Get("device-key") is { } text
 
 Do not make a new key when the old one will not read: to every paired machine, a new key is a stranger.
 
-**2. Pairing**, three messages and a person. Both screens show six digits, and **the pairing is good only if a person says
-they are the same**. Different digits mean somebody is between the two machines.
+**2. Pairing**, three messages and a person who carries two codes of six digits. The asking machine shows the first, and the
+person types it on the one that is asked. Only when it is right does that one show the second, and the person types it on the
+asking machine. **The machines compare the codes, so nobody has to say that two of them look the same.** A code that is wrong
+although it was typed as it is shown means that somebody is between the two machines.
 
 ```csharp
 // On each machine, one for as long as it runs: how many codes it gives out
@@ -148,27 +150,39 @@ var node = new LanPairingAnswerer(own, limit);
 node.TryReveal(key, out var asker, out var reveal, out var why);
 //   reveal  ---------------------------->
                                          client.TryFinish(reveal, out var found, out why);
-// show asker.Code                       // show found.Code
-// both go on only once a person says that both screens show the same code
-await grants.GrantAsync("Laptop", asker.Peer, ct);
-                                         // keep found.Peer.ToString() beside the node's address
+                                         // show found.Code
+// what a person types here, read there
+var code = new LanCodeEntry(asker.Code);
+if (code.TryEnter(typed, out var triesLeft))
+{
+    await grants.GrantAsync("Laptop", asker.Peer, ct);
+    // and only now show asker.Reply
+}
+                                         // what a person types here, read there
+                                         var reply = new LanCodeEntry(found.Reply);
+                                         if (reply.TryEnter(typed, out var triesLeft))
+                                         {
+                                             // keep found.Peer.ToString() beside the node's address
+                                         }
 ```
 
 Somebody in the middle gets one chance in a million per try, and breaking a pairing off is how they throw away a code that
 does not suit. `LanPairingLimit` keeps their tries few: a machine gives out five codes in a row and then one a minute, and in
 between it refuses with `LanRefusal.TooOften`. The rest is up to the application:
 
-- **Ask a person on both machines.** A yes given on one reaches the other only through whoever is in between, and they can
-  say yes too.
-- **Show the code where nobody in between can change it**: on the machine's own screen, over SSH, or on a machine that is
-  paired already. A page over plain HTTP will not do.
+- **Have a code typed on both machines.** A yes given on one reaches the other only through whoever is in between, and they
+  can say yes too.
+- **Show the codes, and take them, where nobody in between can change anything**: on the machine's own screen, over SSH, or on
+  a machine that is paired already. A page over plain HTTP will not do. Neither machine shows the code that it waits for.
+- **Keep one `LanCodeEntry` for as long as the pairing is open**, and end the pairing when it has no tries left. It takes
+  three, since a program on that machine could go through all the million codes. A new pairing has new ones.
 - **Keep one limit for as long as it runs.** A new one has seen nothing. For a command that runs once per pairing, or for
   several programs on one machine, give it a file, and they share one count: `new LanPairingLimit(TimeProvider.System, path)`.
   If that file cannot be written, no code is given out, and `TryShowKey` and `TryReveal` throw what the file system said.
 - **Have one pairing open at a time**, so that one code is on the screen (on the node with `LanInvites<T>`, the answerer in
   its payload).
-- **End it after five minutes** if no person has said by then that the codes are the same, on both machines. For as long as
-  one waits, they can try the other.
+- **End it after five minutes**, on both machines, if the right code was not typed by then. For as long as one waits, they can
+  try the other.
 - **Never start a failed pairing again by itself.** Say that it failed, and let a person start the next.
 
 A grant to a key is saved like any other: `LanGrantFile` writes the key as text, and so does an application's own JSON

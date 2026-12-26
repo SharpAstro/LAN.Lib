@@ -54,8 +54,8 @@ public class PairedEncryptionVectorTests
         reveal[..^P384.SignatureBytes].ShouldBe(Bytes("pairing", "reveal")[..^P384.SignatureBytes]);
         asker.TryFinish(Bytes("pairing", "reveal"), out var atAsker, out why).ShouldBeTrue(why.ToString());
 
-        atAnswerer.ShouldBe(new LanPairingCandidate(askerKey.Public, Text("pairing", "code")));
-        atAsker.ShouldBe(new LanPairingCandidate(answererKey.Public, Text("pairing", "code")));
+        atAnswerer.ShouldBe(new LanPairingCandidate(askerKey.Public, Text("pairing", "code")) { Reply = Text("pairing", "reply") });
+        atAsker.ShouldBe(new LanPairingCandidate(answererKey.Public, Text("pairing", "code")) { Reply = Text("pairing", "reply") });
     }
 
     [Fact]
