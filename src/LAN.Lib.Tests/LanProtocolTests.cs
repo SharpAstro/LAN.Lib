@@ -159,14 +159,17 @@ public class LanProtocolTests
     [Fact]
     public void Announce_OfMoreThanItsLength_IsNoAnnounce()
     {
-        string Announce(int characters, string start) => start + new string('n', characters - start.Length);
-        string[] starts = ["SALAN 1 ANNOUNCE id svc 1 ", "SALAN 1 ANNOUNCE id svc 1 name node=", "SALAN 1 ANNOUNCE ", "SALAN 1 BYE "];
+        string Line(int characters, string start, string end) => start + new string('n', characters - start.Length - end.Length) + end;
+        (string Start, string End)[] lines =
+        [
+            ("SALAN 1 ANNOUNCE id svc 1 ", ""), ("SALAN 1 ANNOUNCE id svc 1 name node=", ""), ("SALAN 1 ANNOUNCE ", " svc 1 name"), ("SALAN 1 BYE ", ""),
+        ];
 
-        foreach (var start in starts)
+        foreach (var (start, end) in lines)
         {
-            LanProtocol.Parse(Announce(LanProtocol.MostCharacters + 1, start)).Kind.ShouldBe(LanMessageKind.Unknown, start);
+            LanProtocol.Parse(Line(LanProtocol.MostCharacters, start, end)).Kind.ShouldNotBe(LanMessageKind.Unknown, start);
+            LanProtocol.Parse(Line(LanProtocol.MostCharacters + 1, start, end)).Kind.ShouldBe(LanMessageKind.Unknown, start);
         }
-        LanProtocol.Parse(Announce(LanProtocol.MostCharacters, starts[0])).Kind.ShouldBe(LanMessageKind.Announce);
         LanProtocol.Parse(LanProtocol.EncodeAnnounce("id", "svc", 1, new string('望', 200))).Name.Length.ShouldBe(200, "a long name is one still");
     }
 
