@@ -226,6 +226,7 @@ so HTTP and its WebSockets run over it unchanged.
 // The client: no request goes out before the node has proved its key
 var http = new HttpClient(new SocketsHttpHandler
 {
+    UseProxy = false,                                     // a proxy would be connected to in the node's place
     ConnectCallback = async (context, ct) =>
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
@@ -242,7 +243,8 @@ var http = new HttpClient(new SocketsHttpHandler
     },
 });
 
-// The node, below HTTP (a connection middleware in Kestrel), when a connection starts with LanSessionStream.FirstByte
+// The node, below HTTP (a connection middleware in Kestrel), when a connection starts with LanSessionStream.FirstByte.
+// Null when nothing came of it within StartLimit: end the connection.
 if (await LanSessionStream.AnswerAsync(from, to, own, ct) is { } stream) { /* serve HTTP on it; stream.Peer says who it is */ }
 ```
 

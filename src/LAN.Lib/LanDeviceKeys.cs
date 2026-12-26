@@ -72,6 +72,8 @@ public sealed class LanDeviceKeys(string folder, ILanKeyStore store)
 
     private LanDeviceKey? ReadStored()
     {
+        // Looked for first: whoever makes the key keeps it and then writes the note. So with a note the key was there before this asks for it.
+        var isNoted = File.Exists(NotePath);
         string? text;
         try
         {
@@ -83,7 +85,7 @@ public sealed class LanDeviceKeys(string folder, ILanKeyStore store)
         }
         if (text is null)
         {
-            return File.Exists(NotePath)
+            return isNoted
                 ? throw new LanDeviceKeyException($"This machine's key is not in {store.Where} any more, or cannot be read from there. Every pairing rests on it, so it is not replaced by itself: "
                     + $"to have a new one made, delete {NotePath}, start the program again, and pair each machine again")
                 : null;
@@ -94,7 +96,7 @@ public sealed class LanDeviceKeys(string folder, ILanKeyStore store)
                 + $"to have a new one made, delete that and {NotePath}, start the program again, and pair each machine again");
         }
         // A program that ended between keeping the key and noting it left no note.
-        if (!File.Exists(NotePath))
+        if (!isNoted)
         {
             Note(key);
         }

@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using LAN.Lib;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Xunit;
 
@@ -277,7 +278,7 @@ public sealed class LanSessionStreamTests
     public async Task WritesAtOnceGoOutOneAfterTheOther()
     {
         var ends = await ConnectAsync();
-        ends.ToAnswerer.Before = _ => Task.Delay(1, Ct);
+        ends.ToAnswerer.Before = async _ => await Task.Yield();
 
         await Task.WhenAll(Enumerable.Range(0, 20).Select(i => ends.Asker.WriteAsync(new byte[] { (byte)i }, Ct).AsTask()));
 
@@ -296,8 +297,10 @@ public sealed class LanSessionStreamTests
         var wire = new Wire();
         await using var stream = new LanSessionStream(wire, wire, session.ShouldNotBeNull(), mostBytes: 10);
 
-        await stream.WriteAsync(new byte[10], Ct);
-        (await Should.ThrowAsync<IOException>(stream.WriteAsync(new byte[1], Ct).AsTask())).Message.ShouldContain("as much as its keys are good for");
+        await stream.WriteAsync(new byte[9], Ct);
+        (await Should.ThrowAsync<IOException>(stream.WriteAsync(new byte[3], Ct).AsTask())).Message.ShouldContain("as much as its keys are good for");
+        // Nor one that would still fit: the other end would read on without the one left out.
+        await Should.ThrowAsync<IOException>(stream.WriteAsync(new byte[1], Ct).AsTask());
     }
 
     [Fact]
@@ -343,10 +346,33 @@ public sealed class LanSessionStreamTests
     public async Task AMachineThatTakesTheConnectionAndSaysNothingIsRefusedAfterAWhile()
     {
         var (own, paired) = (LanDeviceKey.Create(), LanDeviceKey.Create());
+        var time = new FakeTimeProvider();
+        var asking = LanSessionStream.AskAsync(new Both(new Wire(), new Wire()), own, paired.Public, time, Ct);
+        time.Advance(LanSessionStream.StartLimit - TimeSpan.FromSeconds(1));
+        asking.IsCompleted.ShouldBeFalse();
 
-        var refused = await Should.ThrowAsync<LanConnectRefusedException>(LanSessionStream.AskAsync(new Both(new Wire(), new Wire()), own, paired.Public, TimeSpan.FromMilliseconds(50), Ct));
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        var refused = await Should.ThrowAsync<LanConnectRefusedException>(asking);
 
         refused.Why.ShouldBe(LanConnectRefusal.NoAnswer);
+    }
+
+    [Fact]
+    public async Task OneThatConnectsAndSaysNothingIsWaitedForNoLongerThanTheLimit()
+    {
+        using var own = LanDeviceKey.Create();
+        var time = new FakeTimeProvider();
+        var answering = LanSessionStream.AnswerAsync(new Wire(), new Wire(), own, time, Ct);
+        time.Advance(LanSessionStream.StartLimit - TimeSpan.FromSeconds(1));
+        answering.IsCompleted.ShouldBeFalse();
+
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        (await answering).ShouldBeNull();
+        using var given = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await given.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(LanSessionStream.AnswerAsync(new Wire(), new Wire(), own, given.Token));
     }
 
     [Fact]
@@ -407,7 +433,7 @@ public sealed class LanSessionStreamTests
             await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nready"u8.ToArray(), Ct);
             return asked;
         }
-        using var http = new HttpClient(new SocketsHttpHandler { ConnectCallback = async (_, ct) => await LanSessionStream.AskAsync(new Both(back, there), own, node.Public, ct) });
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectCallback = async (_, ct) => await LanSessionStream.AskAsync(new Both(back, there), own, node.Public, ct) });
 
         var serving = ServeAsync();
 

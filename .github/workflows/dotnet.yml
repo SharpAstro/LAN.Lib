@@ -147,6 +147,19 @@ env:
   # BEHAVIOUR CHANGE: the peer table holds 1000 peers at most (NEW LanDiscovery.MaxPeers); past that a new one waits until
   # another has lapsed or left. And UdpLanTransport goes on listening whatever a listener throws.
   # NOT included: showing the codes, taking what is typed and ending a pairing with no tries left are the app's.
+  # 3.4: additive. Nothing that was there changes, on the wire or in what it does.
+  # NEW LanSessionStream: a connection between two paired machines as a Stream, over a LanSession of its own, so HTTP and its
+  # WebSockets run over it unchanged. AskAsync starts one from the client, in a SocketsHttpHandler.ConnectCallback, and
+  # AnswerAsync in the server, below HTTP. No request goes out before the other machine has proved its key. One port can take
+  # it beside plain HTTP: its first byte is 0 (FirstByte), which no HTTP request starts with. Each end has ten seconds for its
+  # half of the start (StartLimit). The frames are in docs/paired-encryption.md.
+  # NEW LanConnectRefusedException, with Why: something is at that address and does not talk encrypted, did not answer, or does
+  # not hold the key. Any other IOException is of a machine that is not there. An app does not go on without encryption then.
+  # NEW LanDeviceKeys: a machine's key for an app, over the app's ILanKeyStore (a credential store). It makes one at the first
+  # pairing, once however many programs of the user ask at the same time, notes that there is one in the app's folder, and
+  # never replaces one that cannot be read: it says so (LanDeviceKeyException), and the person decides.
+  # NOT included: the middleware that a server puts AnswerAsync in (Kestrel is no dependency of this library), a store for the
+  # key, and what a machine may do: an encrypted connection is no permission, so look its Peer up on every request.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release
