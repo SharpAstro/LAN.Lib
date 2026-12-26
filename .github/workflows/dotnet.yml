@@ -160,6 +160,7 @@ env:
   # never replaces one that cannot be read: it says so (LanDeviceKeyException), and the person decides.
   # NOT included: the middleware that a server puts AnswerAsync in (Kestrel is no dependency of this library), a store for the
   # key, and what a machine may do: an encrypted connection is no permission, so look its Peer up on every request.
+  # Later in 3.4: a datagram of more than 4096 characters is no announce. Ours have a few hundred.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release

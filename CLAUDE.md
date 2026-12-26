@@ -80,7 +80,8 @@ Reading these files in order builds the full picture:
   values) for forward-extensibility without a wire bump; `BYE` carries just the peer id.
   **An announce needs a port from 1 to 65535 and no control character anywhere** (3.3), since applications connect to
   the one and print the rest. `Parse` looks at the whole decoded line, so no field can be forgotten, and `EncodeAnnounce`
-  leaves such characters out, so a node whose name has one is still heard.
+  leaves such characters out, so a node whose name has one is still heard. A datagram of more than 4096 characters
+  (`MostCharacters`) is none of ours either: ours have a few hundred, and what is announced is held and drawn.
   `DiscoveryPort` is **38821**, and the value is load-bearing: it must stay BELOW 49152, because
   49152-65535 is the Windows dynamic range out of which Hyper-V, WSL and Docker carve port exclusions
   (`netsh int ipv4 show excludedportrange protocol=udp`). The original 52821 landed inside one on an
