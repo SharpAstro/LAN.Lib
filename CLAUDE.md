@@ -173,6 +173,21 @@ Reading these files in order builds the full picture:
     over blanks and padding, and an app may look a machine up by its text.
   - The app keeps the private key and asks `LanGrants.TryFind` on every message, since a revoke does not end a session.
 
+- **`LanSessionStream`** (3.4): a session as a `Stream` over whatever carries bytes in order, so HTTP and its WebSockets run
+  over it unchanged. The frames are in docs/paired-encryption.md. What must stay as it is:
+  - **Nothing goes out before the other end has proved its key**, and there is no way back to plain text: a refusal is a
+    `LanConnectRefusedException`, and a connection that ends without an answer an `IOException` of nobody's.
+  - **A write that failed, was cancelled or was refused at the limit is the last** (`_cut`), however small the next one is: the
+    other end would read on without what was left out.
+  - **A cancelled read loses nothing** (`_sealed` is a field), since Kestrel and HttpClient go on with a connection after one.
+  - **`AnswerAsync` answers whoever made a hello for this key**, paired or not, so the start tells nobody who is paired. What
+    `Peer` may do is asked of the grants on every request.
+
+- **`LanDeviceKeys`** (3.4): the application's one key, made at the first pairing over its `ILanKeyStore`. **A key that cannot
+  be read is never replaced by itself**, and the note beside it (`device-key.json`) is what tells "lost" from "never had one".
+  The maker keeps the key BEFORE it writes the note and a reader looks for the note BEFORE the key, so one that looks while
+  another program makes the key is not told that it is gone.
+
 - **`LanHostNames`**: who an address is, by name, for a peer that cannot ask: the reverse lookup's name
   counted only when it resolves back to the same address (forward-confirmed; an IPv4 address seen
   through an IPv6 socket is the IPv4 address). Cached per address, a miss included, and bounded by its
