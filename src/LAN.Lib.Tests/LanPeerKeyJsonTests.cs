@@ -57,6 +57,24 @@ public class LanPeerKeyJsonTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize($$"""[{ "id": "1", "label": "Laptop", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "", "peerKey": {{json}} }]""", GrantJson.Default.LanGrantArray))
             .Path.ShouldBe("$[0].peerKey");
 
+    /// <summary>A key has one text in JSON as well.</summary>
+    [Fact]
+    public void AKeySpelledAnotherWayIsSaidToo()
+    {
+        using var laptop = LanDeviceKey.Create();
+        var text = laptop.Public.ToString();
+
+        Read(text).ShouldBe(laptop.Public);
+        foreach (var other in LanDeviceKeyTests.OtherSpellings(text))
+        {
+            Should.Throw<JsonException>(() => Read(other), other).Path.ShouldBe("$[0].peerKey");
+        }
+
+        static LanPeerKey? Read(string key) =>
+            JsonSerializer.Deserialize($$"""[{ "id": "1", "label": "Laptop", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "", "peerKey": "{{JsonEncodedText.Encode(key)}}" }]""", GrantJson.Default.LanGrantArray)
+                .ShouldNotBeNull().ShouldHaveSingleItem().PeerKey;
+    }
+
     /// <summary>The store tianwen's node has: a source-generated context, and no setting for the key.</summary>
     private sealed class JsonStore : ILanGrantStore
     {

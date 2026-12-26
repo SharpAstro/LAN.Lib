@@ -78,6 +78,9 @@ Reading these files in order builds the full picture:
   a foreign/malformed datagram on the shared port is silently ignored rather than misparsed.
   `ANNOUNCE` carries peer id/service/port/name plus an open `key=value` property bag (URL-encoded
   values) for forward-extensibility without a wire bump; `BYE` carries just the peer id.
+  **An announce needs a port from 1 to 65535 and no control character anywhere** (3.3), since applications connect to
+  the one and print the rest. `Parse` looks at the whole decoded line, so no field can be forgotten, and `EncodeAnnounce`
+  leaves such characters out, so a node whose name has one is still heard.
   `DiscoveryPort` is **38821**, and the value is load-bearing: it must stay BELOW 49152, because
   49152-65535 is the Windows dynamic range out of which Hyper-V, WSL and Docker carve port exclusions
   (`netsh int ipv4 show excludedportrange protocol=udp`). The original 52821 landed inside one on an
@@ -93,7 +96,9 @@ Reading these files in order builds the full picture:
   feature. It catches the `SocketException` and degrades to announce-only instead — sending from an
   unbound socket still works, so the node is heard but deaf — which `LanDiscoveryHostedService` logs
   once and `LanDiscovery` re-exposes for a host driving discovery directly. Nothing else acts on it:
-  discovery is best-effort by nature and the app must stay usable without it. Tests never touch a real
+  discovery is best-effort by nature and the app must stay usable without it. Its receive loop goes on
+  whatever a listener throws (3.3): one that ended would leave the node deaf, and nothing would say so.
+  Tests never touch a real
   socket: `FakeLanBus`/`FakeLanTransport` in
   the test project simulate the shared broadcast domain in-memory, including the self-echo real UDP
   produces (a broadcast reaches the sender's own listener too) — this is what exercises
@@ -105,7 +110,7 @@ Reading these files in order builds the full picture:
   from `Peers`/`PeersOf` must be safe against the single datagram-handling writer, but writes
   themselves are already serialized so no extra locking is needed), self-expiry (`Prune`, called
   every beacon tick), and the `Changed` event (fires on add/bye/expire, not on a refresh of a
-  known peer).
+  known peer). The table holds `MaxPeers` (1000): a new peer waits for room, a known one is always refreshed.
 
 - **`LanIdentity`** — two distinct ids, easy to conflate: `PeerId` is minted fresh per process and
   never persisted (its only job is the self-echo filter — persisting it was what made two instances
@@ -164,6 +169,8 @@ Reading these files in order builds the full picture:
   - **`P384.IsPublicKey`** checks every key from outside, not leaving it to the platform's import.
   - **`LanPeerKey` names its own JSON converter**, because an app may keep `LanGrant`s with its own serializer (tianwen's
     node does, source-generated). Text it cannot read throws, since "no key" would be lost at the next save.
+  - **A key has one text** (3.3). `TryParse` writes what it read out again and compares, since .NET's base64url decoder passes
+    over blanks and padding, and an app may look a machine up by its text.
   - The app keeps the private key and asks `LanGrants.TryFind` on every message, since a revoke does not end a session.
 
 - **`LanHostNames`**: who an address is, by name, for a peer that cannot ask: the reverse lookup's name

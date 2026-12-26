@@ -29,7 +29,9 @@ lasts is a post-quantum key exchange (ML-KEM) on top. That is for a later suite,
 Linux with OpenSSL 3.5, and not on Apple's systems, on Android or in a browser.
 
 **A machine's key** is two public keys, 194 bytes: `agreement ‖ signing`. As text, in JSON too, it is `p384.` and those
-bytes in base64url without padding. **The two are one identity**: keep them together, and compare the whole.
+bytes in base64url without padding. **The two are one identity**: keep them together, and compare the whole. **And it has one
+text**: refuse any other spelling of the same bytes (blanks, padding, a last digit whose two spare bits are not zero), since
+machines are looked up by it.
 
 **A signature** for `purpose` over `data` signs the SHA-384 of
 

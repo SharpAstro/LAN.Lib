@@ -43,7 +43,10 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
 
     internal ReadOnlySpan<byte> Signing => _keys.AsSpan(P384.PublicKeyBytes);
 
-    /// <summary>Reads the text <see cref="ToString"/> gives; false for anything else, a key that is no key included.</summary>
+    /// <summary>
+    /// Reads the text <see cref="ToString"/> gives, and no other: false for a key that is no key, and for one that is written
+    /// another way. So a machine has one text, which an application can keep and look it up by.
+    /// </summary>
     public static bool TryParse(string? text, [NotNullWhen(true)] out LanPeerKey? key)
     {
         key = null;
@@ -52,7 +55,13 @@ public sealed class LanPeerKey : IEquatable<LanPeerKey>
             return false;
         }
         var digits = text.AsSpan(Prefix.Length);
-        return Base64Url.IsValid(digits, out var length) && length == Bytes && TryRead(Base64Url.DecodeFromChars(digits), out key);
+        if (!Base64Url.IsValid(digits, out var length) || length != Bytes)
+        {
+            return false;
+        }
+        // The decoder passes over blanks and padding, so what it read is written out again and compared.
+        var bytes = Base64Url.DecodeFromChars(digits);
+        return digits.SequenceEqual(Base64Url.EncodeToString(bytes)) && TryRead(bytes, out key);
     }
 
     internal static bool TryRead(ReadOnlySpan<byte> bytes, [NotNullWhen(true)] out LanPeerKey? key)
