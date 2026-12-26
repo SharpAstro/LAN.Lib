@@ -35,7 +35,17 @@ public sealed class LanDeviceKeysTests : IDisposable
 
         public string Where => "the test's store";
 
-        public string? Get() => Kept;
+        /// <summary>What another program does right after this one has looked.</summary>
+        public Action? AfterAsked { get; set; }
+
+        public string? Get()
+        {
+            var there = Kept;
+            var after = AfterAsked;
+            AfterAsked = null;
+            after?.Invoke();
+            return there;
+        }
 
         public void Set(string key)
         {
@@ -73,6 +83,23 @@ public sealed class LanDeviceKeysTests : IDisposable
         var keys = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Over(store).ReadOrMakeAsync(Ct), Ct)));
 
         keys.Select(k => k.Public).Distinct().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task OneThatLooksWhileAnotherProgramMakesTheKeyIsNotToldThatItIsGone()
+    {
+        var store = new Store();
+        LanDeviceKey? made = null;
+        void Another() => made = Over(store).ReadOrMakeAsync(Ct).GetAwaiter().GetResult();
+
+        store.AfterAsked = Another;
+        Over(store).Read().ShouldBeNull("it was not there yet as this one looked");
+        File.Exists(Over(store).NotePath).ShouldBeTrue();
+
+        (store.Kept, made) = (null, null);
+        File.Delete(Over(store).NotePath);
+        store.AfterAsked = Another;
+        (await Over(store).ReadOrMakeAsync(Ct)).Public.ShouldBe(made.ShouldNotBeNull().Public);
     }
 
     [Fact]

@@ -43,7 +43,7 @@ public sealed class LanConnectRefusedException(LanConnectRefusal why, string mes
 
 /// <summary>
 /// A connection between two paired machines, encrypted with a <see cref="LanSession"/> of its own: what is written goes out sealed, and only what opens is read. HTTP and its WebSockets run over it as over a
-/// plain connection: <see cref="AskAsync(Stream, LanDeviceKey, LanPeerKey, CancellationToken)"/> in a <c>SocketsHttpHandler.ConnectCallback</c>, and <see cref="AnswerAsync"/> below HTTP in the server.
+/// plain connection: <see cref="AskAsync(Stream, LanDeviceKey, LanPeerKey, CancellationToken)"/> in a <c>SocketsHttpHandler.ConnectCallback</c>, and <see cref="AnswerAsync(Stream, Stream, LanDeviceKey?, CancellationToken)"/> below HTTP in the server.
 /// <para><b>No request goes out before the other machine has proved its key,</b> so one that has taken its address learns nothing.</para>
 /// <para><b>One port for both.</b> A hello is a frame, whose first byte is the zero of a small length (<see cref="FirstByte"/>), and a plain HTTP request starts with a letter. So a server tells the two apart by one
 /// byte, and may go on serving plain HTTP beside this.</para>
@@ -107,13 +107,13 @@ public sealed class LanSessionStream : Stream
     /// <exception cref="LanConnectRefusedException">The other end does not talk encrypted, or did not prove the key.</exception>
     /// <exception cref="IOException">The connection ended without an answer: nobody is there.</exception>
     public static Task<LanSessionStream> AskAsync(Stream plain, LanDeviceKey own, LanPeerKey peer, CancellationToken cancellationToken) =>
-        AskAsync(plain, own, peer, StartLimit, cancellationToken);
+        AskAsync(plain, own, peer, TimeProvider.System, cancellationToken);
 
-    internal static async Task<LanSessionStream> AskAsync(Stream plain, LanDeviceKey own, LanPeerKey peer, TimeSpan within, CancellationToken cancellationToken)
+    internal static async Task<LanSessionStream> AskAsync(Stream plain, LanDeviceKey own, LanPeerKey peer, TimeProvider time, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plain);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(within);
+        using var late = new CancellationTokenSource(StartLimit, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, late.Token);
         using var ask = new LanSessionAsk(own, peer);
         byte[]? answer;
         try
@@ -127,7 +127,7 @@ public sealed class LanSessionStream : Stream
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new LanConnectRefusedException(LanConnectRefusal.NoAnswer, $"The machine at that address took the connection and did not answer within {within.TotalSeconds:0} s");
+            throw new LanConnectRefusedException(LanConnectRefusal.NoAnswer, $"The machine at that address took the connection and did not answer within {StartLimit.TotalSeconds:0} s");
         }
         if (answer is null)
         {
@@ -140,18 +140,33 @@ public sealed class LanSessionStream : Stream
 
     /// <summary>
     /// Answers the hello that arrives on <paramref name="from"/>: the encrypted connection, whose the two streams are from then on, or null for a hello this machine cannot open (it was made for another key, and is answered with an
-    /// empty frame) and for bytes that are none.
+    /// empty frame), for bytes that are none, and when none came within <see cref="StartLimit"/>. The connection is of no more use then.
     /// <para><b>Anybody who has this machine's public key gets a connection.</b> Whose key it is says <see cref="Peer"/>: look up what that machine may do on every request, as it may be revoked by the next one. One that is not
     /// paired is to be treated as a caller over plain HTTP is, so the connection itself tells nobody who is paired.</para>
     /// </summary>
     /// <param name="from">Where the other machine's frames arrive.</param>
     /// <param name="to">Where this one's go; the same stream as <paramref name="from"/> for a socket.</param>
     /// <param name="own">This machine's key; null when it has none, and so can open no hello.</param>
-    /// <param name="cancellationToken">Ends the wait for a hello, which the caller limits: <see cref="StartLimit"/>.</param>
-    public static async Task<LanSessionStream?> AnswerAsync(Stream from, Stream to, LanDeviceKey? own, CancellationToken cancellationToken)
+    public static Task<LanSessionStream?> AnswerAsync(Stream from, Stream to, LanDeviceKey? own, CancellationToken cancellationToken) => AnswerAsync(from, to, own, TimeProvider.System, cancellationToken);
+
+    internal static async Task<LanSessionStream?> AnswerAsync(Stream from, Stream to, LanDeviceKey? own, TimeProvider time, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
+        using var late = new CancellationTokenSource(StartLimit, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, late.Token);
+        try
+        {
+            return await AnswerWithinAsync(from, to, own, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<LanSessionStream?> AnswerWithinAsync(Stream from, Stream to, LanDeviceKey? own, CancellationToken cancellationToken)
+    {
         byte[]? hello;
         try
         {
@@ -289,7 +304,8 @@ public sealed class LanSessionStream : Stream
                 var piece = buffer[..Math.Min(buffer.Length, MostInOne)];
                 if (_session.BytesSealed > _mostBytes - piece.Length)
                 {
-                    // To HTTP this is a connection that ended, and the next one has keys of its own.
+                    // To HTTP this is a connection that ended, and the next one has keys of its own. A smaller piece that would still fit may not follow: the other end would read on without the one left out.
+                    _cut = true;
                     throw new IOException("The encrypted connection has carried as much as its keys are good for");
                 }
                 _cut = true;
