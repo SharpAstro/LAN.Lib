@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
-using System.Threading.Channels;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Net.Sockets;
 using System.Net;
@@ -68,37 +70,49 @@ public class UdpLanTransportTests
     }
 
     /// <summary>A listener's exception is about the one datagram it was given, also when it is one that a closed socket throws:
-    /// what is disposed may be an application's window. This runs over loopback, so nothing leaves the machine.</summary>
+    /// what is disposed may be an application's window.</summary>
     [Fact]
     public async Task ItGoesOnListeningWhateverAListenerThrows()
     {
-        var ct = TestContext.Current.CancellationToken;
-        int port;
-        using (var probe = new UdpClient())
-        {
-            probe.Client.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-            port = probe.Client.LocalEndPoint.ShouldBeOfType<IPEndPoint>().Port;
-        }
-        await using var transport = new UdpLanTransport(port);
-        transport.ReceiveFailure.ShouldBeNull();
         Exception[] thrown = [new InvalidOperationException(), new SocketException(), new OperationCanceledException(), new ObjectDisposedException("a window")];
-        var heard = Channel.CreateUnbounded<int>();
-        transport.DatagramReceived += datagram =>
-        {
-            var number = int.Parse(datagram.Text, CultureInfo.InvariantCulture);
-            heard.Writer.TryWrite(number);
-            if (number < thrown.Length)
-            {
-                throw thrown[number];
-            }
-        };
+        var socket = new FakeSocket([.. Enumerable.Range(0, thrown.Length + 1).Select(_ => (Exception?)null)]);
+        var heard = new List<string>();
 
-        using var sender = new UdpClient();
-        for (var number = 0; number <= thrown.Length; number++)
+        await UdpLanTransport.ListenAsync(socket.ReceiveAsync, datagram =>
         {
-            await sender.SendAsync(Encoding.UTF8.GetBytes(number.ToString(CultureInfo.InvariantCulture)), new IPEndPoint(IPAddress.Loopback, port), ct);
-            var next = await Record.ExceptionAsync(async () => (await heard.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(20), ct)).ShouldBe(number));
-            next.ShouldBeNull(number == 0 ? "the first" : $"the one after a listener threw {thrown[number - 1].GetType().Name}");
+            heard.Add(datagram.Text);
+            if (heard.Count <= thrown.Length)
+            {
+                throw thrown[heard.Count - 1];
+            }
+        }, TestContext.Current.CancellationToken);
+
+        heard.ShouldBe(["0", "1", "2", "3", "4"]);
+    }
+
+    /// <summary>What the socket itself throws is another matter: a receive that failed is tried again, and a closed socket ends the loop.</summary>
+    [Fact]
+    public async Task AFailedReceiveIsTriedAgainAndAClosedSocketEndsTheLoop()
+    {
+        var socket = new FakeSocket([null, new SocketException((int)SocketError.ConnectionReset), null, new ObjectDisposedException("the socket"), null]);
+        var heard = new List<string>();
+
+        await UdpLanTransport.ListenAsync(socket.ReceiveAsync, datagram => heard.Add(datagram.Text), TestContext.Current.CancellationToken);
+
+        heard.ShouldBe(["0", "2"]);
+    }
+
+    /// <summary>Stands in for the socket: each receive gives a datagram with its own number, or throws what is there for it, and past the last one the socket is closed.</summary>
+    private sealed class FakeSocket(Exception?[] receives)
+    {
+        private int _next;
+
+        public ValueTask<UdpReceiveResult> ReceiveAsync(CancellationToken cancellationToken)
+        {
+            var number = _next++;
+            return number >= receives.Length ? throw new ObjectDisposedException("the socket")
+                : receives[number] is { } fails ? throw fails
+                : ValueTask.FromResult(new UdpReceiveResult(Encoding.UTF8.GetBytes(number.ToString(CultureInfo.InvariantCulture)), new IPEndPoint(IPAddress.Loopback, 1)));
         }
     }
 
