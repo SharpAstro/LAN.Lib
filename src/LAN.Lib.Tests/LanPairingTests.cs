@@ -20,7 +20,7 @@ public sealed class LanPairingTests : IDisposable
     }
 
     [Fact]
-    public void BothEndsShowTheSameCodeAndLearnEachOthersKey()
+    public void BothEndsHaveTheSameTwoCodesAndLearnEachOthersKey()
     {
         var (atClient, atNode) = Pair(_client, _node);
 
@@ -28,15 +28,41 @@ public sealed class LanPairingTests : IDisposable
         atNode.Peer.ShouldBe(_client.Public);
         atClient.Code.ShouldBe(atNode.Code);
         atNode.Code.ShouldMatch("^[0-9]{6}$");
+        atClient.Reply.ShouldBe(atNode.Reply);
+        atNode.Reply.ShouldMatch("^[0-9]{6}$");
     }
 
     [Fact]
     public void ACodeIsForOnePairingOnly()
     {
         // Three in a row the same would be one chance in a million million.
-        var codes = new[] { Pair(_client, _node).AtNode.Code, Pair(_client, _node).AtNode.Code, Pair(_client, _node).AtNode.Code };
+        var pairings = new[] { Pair(_client, _node).AtNode, Pair(_client, _node).AtNode, Pair(_client, _node).AtNode };
 
-        codes.ShouldNotBe([codes[0], codes[0], codes[0]]);
+        pairings.ShouldContain(p => p.Code != pairings[0].Code);
+        pairings.ShouldContain(p => p.Reply != pairings[0].Reply);
+        pairings.ShouldContain(p => p.Reply != p.Code, "the one that was shown first does not give the other away");
+    }
+
+    /// <summary>The person reads the client's code and types it on the node, and then the node's reply on the client.</summary>
+    [Fact]
+    public void EachMachineTakesTheCodeThatTheOtherShows()
+    {
+        var (atClient, atNode) = Pair(_client, _node);
+
+        new LanCodeEntry(atNode.Code).TryEnter(atClient.Code, out _).ShouldBeTrue();
+        new LanCodeEntry(atClient.Reply).TryEnter(atNode.Reply, out _).ShouldBeTrue();
+    }
+
+    /// <summary>Consumers are compiled against these two, and make candidates of their own in their tests.</summary>
+    [Fact]
+    public void ACandidateIsMadeAndTakenApartAsBeforeThereWasAReply()
+    {
+        var candidate = new LanPairingCandidate(_node.Public, "123456");
+        var (peer, code) = candidate;
+
+        peer.ShouldBe(_node.Public);
+        code.ShouldBe("123456");
+        candidate.Reply.ShouldBe("");
     }
 
     /// <summary>Somebody who answers the client as the node, and asks the node as the client: every message checks out.</summary>
@@ -45,6 +71,7 @@ public sealed class LanPairingTests : IDisposable
     {
         // Three tries, since one alone has equal codes one time in a million.
         var differed = false;
+        var repliesDiffered = false;
         for (var i = 0; i < 3; i++)
         {
             var (atClient, middleAsNode) = Pair(_client, _middle);
@@ -54,9 +81,11 @@ public sealed class LanPairingTests : IDisposable
             atNode.Peer.ShouldBe(_middle.Public);
             middleAsNode.Peer.ShouldBe(_client.Public);
             middleAsClient.Peer.ShouldBe(_node.Public);
-            differed |= atClient.Code != atNode.Code;
+            differed |= !new LanCodeEntry(atNode.Code).TryEnter(atClient.Code, out _);
+            repliesDiffered |= !new LanCodeEntry(atClient.Reply).TryEnter(atNode.Reply, out _);
         }
         differed.ShouldBeTrue("the codes are all that gives it away");
+        repliesDiffered.ShouldBeTrue("and the second one does it as well as the first");
     }
 
     /// <summary>

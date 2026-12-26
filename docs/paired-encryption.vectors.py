@@ -89,7 +89,13 @@ REVEAL = b"\x13\1" + answerer_key + answerer_nonce
 commitment = b"\x11\1" + sha384(b"LAN.Lib pairing 1 commitment\0", REVEAL)
 key = KEY + sign(asker_sign, b"LAN.Lib pairing 1 asker", commitment, KEY)
 reveal = REVEAL + sign(answerer_sign, b"LAN.Lib pairing 1 answerer", commitment, KEY, REVEAL)
-code = int.from_bytes(sha384(b"LAN.Lib pairing 1 code\0", commitment, KEY, REVEAL)[:8], "big") % 1_000_000
+
+
+def six_digits(label):
+    return f'{int.from_bytes(sha384(label, commitment, KEY, REVEAL)[:8], "big") % 1_000_000:06d}'
+
+
+code, reply = six_digits(b"LAN.Lib pairing 1 code\0"), six_digits(b"LAN.Lib pairing 1 reply\0")
 
 # Session. The asker's one-time key is the first whose secret with the answerer starts with a zero byte, which an
 # implementation that drops leading zeros gets wrong one time in 256.
@@ -135,7 +141,7 @@ print(json.dumps({
     "asker": machine(asker, asker_sign, asker_key, asker_nonce, asker_once),
     "answerer": machine(answerer, answerer_sign, answerer_key, answerer_nonce, answerer_once),
     "signature": {"by": "asker", "purpose": purpose, "data": data.hex(), "signature": sign(asker_sign, purpose.encode(), data).hex()},
-    "pairing": {"commitment": commitment.hex(), "key": key.hex(), "reveal": reveal.hex(), "code": f"{code:06d}"},
+    "pairing": {"commitment": commitment.hex(), "key": key.hex(), "reveal": reveal.hex(), "code": code, "reply": reply},
     "session": {
         "hello": hello.hex(),
         "answer": answer.hex(),

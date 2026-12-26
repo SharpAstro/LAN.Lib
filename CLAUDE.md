@@ -132,8 +132,8 @@ Reading these files in order builds the full picture:
   no token matches), and grant and revoke serialized by one `SemaphoreSlim` and saved BEFORE
   they take effect in memory, so a refused save changes nothing and two racing writes lose nothing.
 
-- **`LanDeviceKey` / `LanPeerKey`, `LanPairingAnswerer` / `LanPairingAsker` / `LanPairingLimit`, `LanSessionAsk` /
-  `LanSession`** (3.1):
+- **`LanDeviceKey` / `LanPeerKey`, `LanPairingAnswerer` / `LanPairingAsker` / `LanPairingLimit` / `LanCodeEntry`,
+  `LanSessionAsk` / `LanSession`** (3.1):
   paired machines encrypt what they say to each other, transport-free like the rest. **docs/paired-encryption.md is the
   format and a contract between versions**: a change to the bytes is a new suite number. Its vectors come from a second
   implementation (`docs/paired-encryption.vectors.py`, Python), and `NoiseIkTests` checks the handshake against the Noise
@@ -141,6 +141,10 @@ Reading these files in order builds the full picture:
   - **The pairing's order.** The answerer commits before it sees the asker's key, reveals ONCE per commitment, and the
     signatures stay out of the code (a signer can make many, and would search them for a matching code). Each of those is
     what makes six digits enough, and each has a test that forges what it stops.
+  - **The two codes are typed, each on the machine that did not show it** (3.3), and `LanCodeEntry` compares. `Code` goes from
+    the asker's screen to the answerer, and only when it is right does the answerer show `Reply`, which goes back. So nobody
+    can say yes without having looked, and the answerer's yes comes by the person and not over the network. `Reply` is an
+    init-only property, since consumers are compiled against the record's constructor and `Deconstruct`.
   - **`LanPairingLimit` counts the codes a machine gives out, on both sides of a pairing.** The order alone leaves somebody
     in the middle free to keep one side waiting and start over with the other, 432 times a second in pilot's second review
     of #19. No order of messages stops that. It takes a code at the last moment before one is known outside, so a refused

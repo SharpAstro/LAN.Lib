@@ -126,6 +126,15 @@ env:
   # With a file, TryReveal and TryShowKey THROW when it cannot be written (IOException, UnauthorizedAccessException), and
   # give out no code: catch it where a grant that cannot be saved is caught. Without one they never do, as before.
   # NOT included: a store other than a file.
+  # 3.3: additive. The wire is the same: 3.0 to 3.2 and 3.3 hear each other and pair.
+  # A pairing's codes are typed, so that the machines compare them and not a person. NEW LanPairingCandidate.Reply, a second
+  # code made of the same messages: the asking machine shows Code, a person types it on the one that is asked, and only when
+  # it is right does that one show Reply, which the person types on the asking machine. NEW LanCodeEntry, which takes what is
+  # typed: blanks and hyphens do not matter, what is not six digits is no try, and after three wrong codes (or as many as it
+  # is given) the right one is refused too, and the app ends that pairing. Code is what it was, so an app that shows it on
+  # both screens and asks whether the two are the same works as before. The record's constructor and Deconstruct are what
+  # they were. Reply is empty in a candidate an app makes itself, and two candidates are equal only with the same Reply.
+  # NOT included: showing the codes, taking what is typed and ending a pairing with no tries left are the app's.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release
