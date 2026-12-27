@@ -161,6 +161,11 @@ env:
   # NOT included: the middleware that a server puts AnswerAsync in (Kestrel is no dependency of this library), a store for the
   # key, and what a machine may do: an encrypted connection is no permission, so look its Peer up on every request.
   # Later in 3.4: a datagram of more than 4096 characters is no announce. Ours have a few hundred.
+  # Later in 3.4: LanGrantFile.LoadAsync no longer keeps a program that writes the file in place out of it on Windows, and
+  # reads one that a program has open to write. A file caught half written throws a JsonException, where it was an
+  # IOException on Windows.
+  # NOT included: moving a file over the grants file while it is read, which is how SaveAsync saves, is still refused by
+  # Windows.
   VERSION_REV: ${{ github.run_attempt }}
   VERSION_HASH: +${{ github.sha }}
   BUILD_CONF: Release

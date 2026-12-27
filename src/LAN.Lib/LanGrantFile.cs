@@ -15,6 +15,8 @@ namespace LAN.Lib;
 /// <remarks>
 /// A save writes the whole array to a sibling temporary file and moves it over the old one, so a reader sees the old
 /// grants or the new ones, never half of either. A missing file is no grants. Reflection-free, so AOT and trim safe.
+/// A load lets others read, write and delete the file meanwhile, and a file caught half written throws a
+/// <see cref="JsonException"/>.
 /// </remarks>
 public sealed class LanGrantFile(string path) : ILanGrantStore
 {
@@ -28,7 +30,9 @@ public sealed class LanGrantFile(string path) : ILanGrantStore
             return [];
         }
 
-        await using var stream = File.OpenRead(Path);
+        // Share write and delete too: File.OpenRead would keep a program that writes the file in place out on Windows.
+        await using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            4096, FileOptions.Asynchronous);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         var grants = new List<LanGrant>();
         foreach (var g in doc.RootElement.EnumerateArray())
