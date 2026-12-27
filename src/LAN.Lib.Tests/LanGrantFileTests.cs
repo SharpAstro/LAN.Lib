@@ -133,4 +133,38 @@ public sealed class LanGrantFileTests : IDisposable
 
         thrown.Message.ShouldContain("Laptop");
     }
+
+    /// <summary>
+    /// A program that writes the file in place holds it open, and a load reads it all the same. With
+    /// <see cref="FileOptions.DeleteOnClose"/> Windows opens that handle with delete access, so a load must share delete
+    /// too. Only Windows refuses a load here: on Linux both cases pass whatever the load shares, and CI runs there.
+    /// </summary>
+    [Theory]
+    [InlineData(FileOptions.None)]
+    [InlineData(FileOptions.DeleteOnClose)]
+    public async Task AFileThatAProgramHasOpenToWriteIsRead(FileOptions options)
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "grants.json");
+        File.WriteAllText(path, """[{ "id": "1", "label": "Tablet", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "ab" }]""");
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 1, options);
+
+        var grant = (await new LanGrantFile(path).LoadAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+
+        grant.Label.ShouldBe("Tablet");
+    }
+
+    /// <summary>An empty file is what <c>File.WriteAllText</c> leaves between its truncate and its write.</summary>
+    [Theory]
+    [InlineData("""[{ "id": "1", "label": "Tablet", "grantedAt": "2026-12-22T09:30:00+00:00", "tokenHash": "ab" }, { "id": "2", "la""")]
+    [InlineData("")]
+    public async Task AFileCaughtHalfWrittenIsSaidAndNotReadAsNoGrants(string half)
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "grants.json");
+        File.WriteAllText(path, half);
+
+        // A JsonException or one derived from it: the parser throws its own JsonReaderException.
+        await Should.ThrowAsync<JsonException>(async () => await new LanGrantFile(path).LoadAsync(TestContext.Current.CancellationToken));
+    }
 }
